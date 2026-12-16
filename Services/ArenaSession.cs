@@ -110,6 +110,8 @@ public sealed class ArenaSession : IDisposable
             await Clear();
             throw new InvalidOperationException("This account does not currently have access.");
         }
+        if ((int)response.StatusCode == 409 && url == "rest/v1/rpc/arena")
+            throw new InvalidOperationException("The roster or period changed. Reload and review the current values before saving.");
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException("TeamArena could not complete the request. Check the input and retry.");
         return (await response.Content.ReadFromJsonAsync<T>())!;

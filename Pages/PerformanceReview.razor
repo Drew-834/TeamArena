@@ -218,18 +218,14 @@
         _loadError = null;
         try
         {
-            var all = await DataService.GetTeamMembersAsync();
+            var all = await DataService.GetReviewPickerAsync();
             _allPodMembersWithRecords = new List<TeamMember>();
             _latestPeriodByMember.Clear();
 
-            foreach (var m in all.Where(m => PodMetricCatalog.IsPodDepartment(m.Department)))
+            foreach (var choice in all.Where(c => PodMetricCatalog.IsPodDepartment(c.Member.Department)))
             {
-                var records = await DataService.GetMetricRecordsAsync(memberId: m.Id);
-                if (!records.Any()) continue;
-
-                m.MetricRecords = records.ToList();
-                var latest = PeriodHelper.GetLatestPeriod(records.Select(r => r.Period));
-                if (latest == null) continue;
+                var m = choice.Member;
+                var latest = choice.Period;
 
                 m.AvatarUrl = AvatarResolver.Resolve(m.Name, m.AvatarUrl);
                 _allPodMembersWithRecords.Add(m);
@@ -263,7 +259,7 @@
         var loadStart = DateTime.UtcNow;
         try
         {
-            var member = await DataService.GetTeamMemberByIdAsync(memberId);
+            var member = _allPodMembersWithRecords.FirstOrDefault(m => m.Id == memberId);
             if (member == null || !PodMetricCatalog.IsPodDepartment(member.Department))
             {
                 _loadError = "Champion not found or not a pod member.";
@@ -273,7 +269,8 @@
             }
 
             member.AvatarUrl = AvatarResolver.Resolve(member.Name, member.AvatarUrl);
-            var memberRecords = await DataService.GetMetricRecordsAsync(memberId: memberId);
+            var records = await DataService.GetReviewDetailAsync(memberId,_latestPeriodByMember[memberId]);
+            var memberRecords = records.Where(r => r.TeamMemberId == memberId).ToList();
             member.MetricRecords = memberRecords.ToList();
 
             var currentPeriod = PeriodHelper.GetLatestPeriod(memberRecords.Select(r => r.Period));
@@ -287,26 +284,18 @@
 
             _loadingMessage = "Forging the verdict…";
 
-            var deptMembers = _allPodMembersWithRecords.Any()
-                ? _allPodMembersWithRecords
-                : (await DataService.GetTeamMembersAsync())
-                    .Where(m => m.Department == member.Department)
-                    .ToList();
-
-            if (!_allPodMembersWithRecords.Any())
+            if (currentPeriod != _latestPeriodByMember[memberId])
             {
-                foreach (var peer in deptMembers)
-                {
-                    peer.MetricRecords = (await DataService.GetMetricRecordsAsync(memberId: peer.Id)).ToList();
-                }
+                await LoadPickerAsync();
+                _phase = PerformanceReviewPhase.Picker;
+                _reviewStarting = false;
+                _loadError = "The period changed. Please choose the member again.";
+                return;
             }
-
-            var deptRecords = new List<MetricRecord>();
-            foreach (var peer in deptMembers)
-            {
-                var recs = peer.MetricRecords ?? await DataService.GetMetricRecordsAsync(memberId: peer.Id);
-                deptRecords.AddRange(recs.Where(r => r.Period == currentPeriod));
-            }
+            var deptMembers = _allPodMembersWithRecords.Where(m => m.Department == member.Department).ToList();
+            var deptRecords = records.Where(r => r.Period == currentPeriod).ToList();
+            foreach (var peer in deptMembers.Where(m => m.Id != memberId))
+                peer.MetricRecords = deptRecords.Where(r => r.TeamMemberId == peer.Id).ToList();
 
             var teamAverages = PerformanceReviewBuilder.ComputeTeamAverages(deptRecords, currentPeriod);
             _review = PerformanceReviewBuilder.Build(member, memberRecords, teamAverages, deptMembers);

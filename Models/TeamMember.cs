@@ -13,6 +13,9 @@ namespace GameScoreboard.Models
     // and TeamMemberService (business logic)
     public class TeamMember
     {
+        // Only scalar profile fields change during preview. The read-only history stays shared.
+        public TeamMember DraftCopy() => (TeamMember)MemberwiseClone();
+
         [Key] // Ensure EF Core recognizes this as the primary key
         public int Id { get; set; }
         

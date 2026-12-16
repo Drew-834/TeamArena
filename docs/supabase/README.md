@@ -14,7 +14,7 @@ Staff usernames use internal email aliases. They cannot receive email resets. Fo
 
 ## Permissions
 
-Approved advisors can read members, metrics and pod snapshots. Admins and the owner can also add and edit members, replace or clear one member's metrics for a period, and add snapshots. Only the owner can grant or revoke accounts. Nobody using the app can delete roster entries, see raw backup data or manage the owner role. The owner is provisioned once by a trusted operator after confirming the exact requested email in Supabase Auth.
+Approved advisors can read members, metrics and pod snapshots. Admins and the owner can also add and edit members, patch individual metrics for a period, and add snapshots. Only the owner can grant or revoke accounts. Nobody using the app can delete roster entries, see raw backup data or manage the owner role. The owner is provisioned once by a trusted operator after confirming the exact requested email in Supabase Auth.
 
 ## Development and deployment
 
@@ -24,4 +24,12 @@ The compiled CSS is checked in. To regenerate it run `npx --yes tailwindcss@3.4.
 
 For local policy tests install @electric-sql/pglite@0.3.14 in a scratch directory under obj, copy permissions.test.mjs into that directory, and run the copy with Node from the project root. Tests use synthetic rows only.
 
-The SQL scripts document the project setup in order of schema, access, approved-actions. Do not replay them against the live project. The raw exports, backups and private recovery instructions stay outside the public deployment. Deploy team-access with gateway JWT verification disabled because activation uses one-time codes. All management actions validate a bearer token through Auth and check owner membership server-side. Only the server stores setup code hashes.
+The SQL scripts document the project setup in order of schema, access, approved-actions, tracker, staff-activation. Install the staff activation trigger before deploying the matching function. Do not replay them against the live project. The raw exports, backups and private recovery instructions stay outside the public deployment. Deploy team-access with gateway JWT verification disabled because activation uses one-time codes. All management actions validate a bearer token through Auth and check owner membership server-side. Only the server stores setup code hashes.
+
+## Safe edits and recovery
+
+Pod and weekly forms edit the explicitly displayed period. Empty inputs and missing people are ignored. Enter 0 for a measured zero. An import is provisional until confirmed. Review new people and moves before saving. A stale edit requires a reload. Keep the source sheet until the saved result is confirmed.
+
+Each tracker operation records the prior roster and prior metric rows for that period in the private teamarena.tracker_commits table. The same transaction writes the affected team history and first-period XP grant. Never expose recovery data to browser roles. For a recovery, restore the selected journal entry into an isolated database first. Compare the affected member IDs, period and metric keys against subsequent edits and grants. Apply only reviewed corrections, retaining later work. The journal is in the same database, so maintain a separate encrypted backup as well.
+
+The original permissions test covers the baseline SQL. Run tracker.test.mjs and staff.test.mjs for the current protocol. For the browser smoke test, publish to obj/integrity-dist and copy browser.test.mjs into an isolated test directory under obj containing @electric-sql/pglite 0.3.14 and playwright 1.63.0 with Chromium. Run the copied module from the repository root. It intercepts requests locally and uses test records only.

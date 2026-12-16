@@ -14,10 +14,13 @@ namespace GameScoreboard.Services
         Task AddTeamMemberAsync(TeamMember member);
         Task UpdateTeamMemberAsync(TeamMember member);
         Task DeleteTeamMemberAsync(int id);
-        Task SaveMetricRecordsForPeriodAsync(int memberId, string period, List<MetricRecord> records);
+        Task<TrackerDraft> LoadTrackerAsync(string period);
+        Task<TrackerReceipt> CommitTrackerAsync(TrackerDraft draft, string period, List<TrackerChange> changes);
+        Task<List<ReviewChoice>> GetReviewPickerAsync();
+        Task<List<MetricRecord>> GetReviewDetailAsync(int id, string period);
         Task<List<MetricRecord>> GetMetricRecordsAsync(int? memberId = null, string? period = null);
         Task SavePodSnapshotAsync(GameScoreboard.Models.PodSnapshot snapshot);
-        Task<List<GameScoreboard.Models.PodSnapshot>> GetPodSnapshotsAsync(string? podName = null);
+        Task<List<GameScoreboard.Models.PodSnapshot>> GetPodSnapshotsAsync(string podName, int offset = 0);
         Task<GameScoreboard.Models.PodSnapshot?> GetPodSnapshotByIdAsync(int id);
         Task<int> CleanupDuplicatesAsync();
     }

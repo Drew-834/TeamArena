@@ -6,6 +6,7 @@ namespace GameScoreboard.Models
         public required string PodName { get; set; }
         public DateTime SnapshotDate { get; set; } = DateTime.UtcNow;
         public string? Label { get; set; }
-        public required string JsonData { get; set; }
+        public int MemberCount { get; set; }
+        public string JsonData { get; set; } = "[]";
     }
 }

@@ -6,7 +6,7 @@
 @using GameScoreboard.Data
 @using System.Text.Json
 @using System.IO
-
+@using GameScoreboard.Services.Tracking
 @inject IDataService DataService
 @inject NavigationManager NavigationManager
 @inject IJSRuntime JSRuntime
@@ -30,14 +30,14 @@
                 <div class="mb-6 elden-panel">
                     <h2 class="font-heading text-lg mb-3" style="color: var(--er-gold);">Selection</h2>
                     <div class="flex space-x-4">
-                        <select class="elden-select flex-1" @onchange="OnDepartmentChanged">
+                        <select class="elden-select flex-1" disabled="@_isSaving" @onchange="OnDepartmentChanged">
                             <option value="">Select Department...</option>
                             @foreach (var department in _departments)
                             {
                                 <option value="@department">@department</option>
                             }
                         </select>
-                        <select class="elden-select flex-1" @onchange="OnPeriodChanged">
+                        <select class="elden-select flex-1" disabled="@_isSaving" @onchange="OnPeriodChanged">
                             <option value="">Select Period...</option>
                             @foreach (var period in _periods)
                             {
@@ -45,6 +45,8 @@
                             }
                         </select>
                     </div>
+                    <p class="text-sm mt-2">Saved values load with the period. Blank cells keep existing values.
+                        <a href="podtracker" class="underline">Open daily Pod Tracker</a></p>
 
                     <div class="mt-4">
                         <label for="excel-upload" class="block text-sm font-body mb-1" style="color: var(--er-text-dim);">Upload Excel Tracker:</label>
@@ -115,7 +117,7 @@
                 </div>
 
                 <div class="mt-6 text-right">
-                    <button @onclick="() => SaveMetrics()" class="elden-btn elden-btn-primary">@(_isSaving ? "Saving..." : "Save Metrics")</button>
+                    <button @onclick="SaveMetrics" disabled="@(_draft == null || _isSaving)" class="elden-btn elden-btn-primary">@(_isSaving ? "Saving..." : "Save changes")</button>
                     <button @onclick="ClearInputs" class="ml-3 text-sm underline" style="color: var(--er-text-dim);">Clear Inputs</button>
                     @if (!string.IsNullOrEmpty(_saveSuccessMessage))
                     {
@@ -177,7 +179,7 @@
     private bool _uploadSuccess = false;
     private string _pastedData = string.Empty;
     private string? _saveSuccessMessage = null; // Add field for success message
-    
+
     private List<string> _departments = new List<string>();
     private List<string> _periods = new List<string>();
     private string? _selectedDepartment;
@@ -194,13 +196,9 @@
         { "Store", new List<string> { "Revenue", "5Star", "GSP", "Basket" } },
         { "Front", new List<string> { "GSP", "BP", "PM", "5Star" } },
         { "Warehouse", new List<string> { "Picks", "Accuracy", "Awk", "Units" } },
-        // Pod departments use PodTracker.razor for entry
-        { "Matt-Category Advisors", new List<string> { "RPH", "AppEff", "PMEff", "Surveys", "WarrantyAttach", "AccAttach" } },
-        { "Luis the Beast", new List<string> { "RPH", "AppEff", "PMEff", "Surveys", "WarrantyAttach", "AccAttach" } },
-        { "Drews Crew-Computing", new List<string> { "RPH", "AppEff", "PMEff", "Surveys", "WarrantyAttach", "AccAttach" } },
-        { "Pod-Front End", new List<string> { "RPH", "AppEff", "PMEff", "Surveys", "WarrantyAttach", "AccAttach" } }
+        // Pod teams come from the same catalog as the daily tracker.
     };
-    
+
     // Mapping from Internal Key -> Expected CSV Header Name
     // TODO: Expand this mapping for Store, Front, and Warehouse departments when their CSV formats are known
     private readonly Dictionary<string, string> _internalKeyToCsvHeaderMap = new(StringComparer.OrdinalIgnoreCase)
@@ -217,11 +215,11 @@
     {
         // BUG FIX: Generate periods first (doesn't depend on data service)
         _periods = GenerateBiweeklyPeriods(6);
-        
+
         try
         {
             _allMembersForRanking = await DataService.GetTeamMembersAsync();
-            
+
             // BUG FIX: Add null safety for department extraction
             if (_allMembersForRanking != null && _allMembersForRanking.Any())
             {
@@ -229,23 +227,24 @@
                     .Where(m => !string.IsNullOrEmpty(m.Department))
                     .Select(m => m.Department)
                     .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .OrderBy(d => d)
-                    .ToList();
-                    
+                    .OrderBy(d => d).ToList();
+                foreach (var department in _departments.Where(PodMetricCatalog.IsPodDepartment))
+                    _departmentMetrics[department] = PodMetricCatalog.GetApplicableMetrics(department).ToList();
+
                 CalculateAllRankings();
             }
             else
             {
-                Console.WriteLine("WARNING: No team members returned from DataService");
+
                 _departments = new List<string>();
             }
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"ERROR in OnInitializedAsync: {ex.Message}");
+            _saveError = ex.Message;
             _departments = new List<string>();
         }
-        
+
         // Force UI update after data load
         await InvokeAsync(StateHasChanged);
     }
@@ -265,7 +264,7 @@
             var endOfMonthDate = monthStart.AddMonths(1).AddDays(-1);
 
             // Format: Mid-MMM yyyy (ends around 15th)
-            string midPeriod = $"Mid-{monthStart:MMM yyyy}";
+            string midPeriod = FormattableString.Invariant($"Mid-{monthStart:MMM yyyy}");
             // BUG FIX: Include all periods within the range, not just recent ones
             if (midMonthDate >= cutoffDate)
             {
@@ -273,13 +272,13 @@
             }
 
             // Format: EOM-MMM yyyy (ends at end of month)
-            string eomPeriod = $"EOM-{monthStart:MMM yyyy}";
+            string eomPeriod = FormattableString.Invariant($"EOM-{monthStart:MMM yyyy}");
             if (endOfMonthDate >= cutoffDate)
             { 
                 periods.Add(eomPeriod);
             }
         }
-        
+
         // BUG FIX: Ensure we always have at least current period options
         if (!periods.Any())
         {
@@ -287,7 +286,7 @@
             periods.Add($"Mid-{currentMonth:MMM yyyy}");
             periods.Add($"EOM-{currentMonth:MMM yyyy}");
         }
-        
+
         // Return in descending order (newest first)
         return periods.OrderByDescending(p => GetPeriodEndDate(p)).ToList(); 
     }
@@ -306,7 +305,7 @@
             if (parts.Length < 2) return DateTime.MinValue;
             string monthYear = parts[1]; 
             DateTime monthStartDate = DateTime.ParseExact("01-" + monthYear, "dd-MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
-            
+
             if (parts[0].Equals("Mid", StringComparison.OrdinalIgnoreCase))
             {
                 return monthStartDate.AddDays(14);
@@ -322,36 +321,40 @@
         }
     }
 
-    private void OnDepartmentChanged(ChangeEventArgs e)
+    private TrackerDraft? _draft;
+    private int _loadVersion;
+    private Task OnDepartmentChanged(ChangeEventArgs e)
     {
         _selectedDepartment = e.Value?.ToString();
-        LoadMembersAndInitializeInputs();
+        return LoadPeriod();
     }
-    
-    private void OnPeriodChanged(ChangeEventArgs e)
+
+    private Task OnPeriodChanged(ChangeEventArgs e)
     {
         _selectedPeriod = e.Value?.ToString();
-        LoadMembersAndInitializeInputs();
+        return LoadPeriod();
     }
 
-    private void LoadMembersAndInitializeInputs()
+    private async Task LoadPeriod()
     {
+        int version = ++_loadVersion;
+        _draft = null;
         _currentDepartmentMembers = null;
         _inputValues.Clear();
-        _saveError = null; // Clear any previous save errors
-        
-        if (!string.IsNullOrEmpty(_selectedDepartment))
+        _saveError = _saveSuccessMessage = _uploadStatusMessage = null;
+        if (string.IsNullOrEmpty(_selectedDepartment) || string.IsNullOrEmpty(_selectedPeriod)) return;
+        try
         {
-            // Use the already loaded list for ranking, just filter for current view
-            _currentDepartmentMembers = _allMembersForRanking?.Where(m => m.Department.Equals(_selectedDepartment, StringComparison.OrdinalIgnoreCase)).ToList();
-            
-            // TODO: When persistence is added, load saved metric data for the selected department AND period here.
-            // Example: var savedData = await ApiClient.GetMetricsForPeriod(_selectedDepartment, _selectedPeriod);
-            // This would replace or supplement the initialization below.
-
-            InitializeInputValues(); // Initialize based on current members
+            var next = await DataService.LoadTrackerAsync(_selectedPeriod);
+            if (version != _loadVersion) return;
+            _draft = next;
+            _allMembersForRanking = next.Members;
+            _currentDepartmentMembers = next.Members
+                .Where(m => m.Department.Equals(_selectedDepartment, StringComparison.OrdinalIgnoreCase)).ToList();
+            InitializeInputValues();
+            CalculateAllRankings();
         }
-        StateHasChanged(); // Update UI
+        catch (Exception ex) { if (version == _loadVersion) _saveError = ex.Message; }
     }
 
     // Initialize the input dictionary
@@ -373,9 +376,7 @@
             var memberInputs = new Dictionary<string, string>();
             foreach (var metricKey in metricsForDept)
             {
-                // TODO: If saved data for the period was loaded, use that value here instead of empty string.
-                // Example: memberInputs[metricKey] = savedData.GetValueOrDefault(member.Id)?.GetValueOrDefault(metricKey) ?? string.Empty;
-                memberInputs[metricKey] = string.Empty; // Default to empty for new input
+                memberInputs[metricKey] = _draft?.Original(member.Id,metricKey) ?? "";
             }
             _inputValues[member.Id] = memberInputs;
         }
@@ -393,184 +394,41 @@
 
     private async Task SaveMetrics()
     {
-        Console.WriteLine("!!! SaveMetrics METHOD ENTERED. _isSaving = " + _isSaving + " !!!");
-        if (_isSaving) return;
+        if (_isSaving || _draft == null || _currentDepartmentMembers == null || string.IsNullOrEmpty(_selectedPeriod)) return;
         _isSaving = true;
-        _saveError = null;
-        _saveSuccessMessage = null;
-
-        if (_currentDepartmentMembers == null || string.IsNullOrEmpty(_selectedDepartment) || string.IsNullOrEmpty(_selectedPeriod))
+        _saveError = _saveSuccessMessage = null;
+        try
         {
-            _saveError = "Department and Period must be selected.";
-            _isSaving = false;
-            StateHasChanged();
-            return;
-        }
-        
-        List<Task> updateTasks = new List<Task>();
-        Dictionary<string, double> currentPeriodTeamAverages = CalculateCurrentPeriodTeamAverages();
-        bool anyInputErrors = false; // Track if any parsing errors occurred across all members
-
-        Console.WriteLine($"--- Starting SaveMetrics for {_selectedDepartment} - {_selectedPeriod} ---");
-        try 
-        {
-            // Iterate through the members currently displayed in the grid
-            foreach (var member in _currentDepartmentMembers) // Correct: Iterate over _currentDepartmentMembers
+            var changes = new List<TrackerChange>();
+            var averages = CalculateCurrentPeriodTeamAverages();
+            foreach (var member in _currentDepartmentMembers)
             {
-                // Get the input values entered for this member from the dictionary
-                if (_inputValues.TryGetValue(member.Id, out var memberInputs))
+                var inputs = _inputValues[member.Id];
+                var patch = _draft.Changes(member.Id,inputs);
+                if (patch.Count == 0) continue;
+                var scores = new List<double>();
+                foreach (var (key,raw) in patch)
                 {
-                    var newRecordsForPeriod = new List<MetricRecord>();
-                    double currentPeriodPerformanceScoreTotal = 0;
-                    int currentPeriodMetricCount = 0;
-                    bool memberHadInputError = false;
-
-                    Console.WriteLine($"Processing inputs for member: {member.Name} (ID: {member.Id})");
-
-                    // Iterate through the metrics expected for this department
-                    if (_departmentMetrics.TryGetValue(_selectedDepartment, out var metricsForDept))
-                    {
-                        foreach (var metricKey in metricsForDept)
-                        {
-                            // Get the specific value entered for this metric from the member's input dictionary
-                            string stringValue = memberInputs.GetValueOrDefault(metricKey, string.Empty)?.Trim() ?? string.Empty;
-
-                            Console.WriteLine($"  Metric: {metricKey}, Input Value: '{stringValue}'");
-
-                            // Attempt to parse for XP calculation and validation
-                            double? numericValue = GetDoubleValueFromString(stringValue, metricKey);
-
-                            if (!string.IsNullOrEmpty(stringValue) && !numericValue.HasValue)
-                            {
-                                Console.WriteLine($"    WARNING: Could not parse non-empty input '{stringValue}' for metric '{metricKey}'. Skipping record & score.");
-                                anyInputErrors = true;
-                                memberHadInputError = true;
-                                continue; // Skip this specific metric for this member
-                            }
-
-                            // Create MetricRecord with the raw string value
-                            newRecordsForPeriod.Add(new MetricRecord
-                            {
-                                TeamMemberId = member.Id,
-                                Period = _selectedPeriod,
-                                MetricKey = metricKey,
-                                Value = stringValue
-                            });
-
-                            // Calculate performance score using the parsed numeric value
-                            if (numericValue.HasValue)
-                        {
-                            currentPeriodPerformanceScoreTotal += CalculatePerformanceScore(metricKey, numericValue.Value, currentPeriodTeamAverages);
-                            currentPeriodMetricCount++;
-                                Console.WriteLine($"    Parsed as {numericValue.Value}. Score added.");
-                            }
-                        } // End loop through expected metrics
-                    }
-                    else
-                    {
-                        Console.WriteLine($"  WARNING: No metrics defined for department '{_selectedDepartment}'. Cannot process inputs for {member.Name}.");
-                        memberHadInputError = true; // Treat as error if department definition is missing
-                    }
-
-                    // Only proceed if no parsing errors occurred for this member
-                    if (!memberHadInputError)
-                    {
-                        // 1. Save Metric Records
-                        updateTasks.Add(DataService.SaveMetricRecordsForPeriodAsync(member.Id, _selectedPeriod, newRecordsForPeriod));
-                        Console.WriteLine($"  Queueing {newRecordsForPeriod.Count} metric records save for period '{_selectedPeriod}'.");
-
-                        // 2. Calculate and Update Experience (with scaling, gating, and dedup)
-                        if (currentPeriodMetricCount > 0)
-                        {
-                            double averagePeriodScore = currentPeriodPerformanceScoreTotal / currentPeriodMetricCount;
-
-                            var existingRecords = await DataService.GetMetricRecordsAsync(memberId: member.Id, period: _selectedPeriod);
-                            bool alreadyHadData = existingRecords != null && existingRecords.Any();
-
-                            if (!alreadyHadData)
-                            {
-                                const double xpMultiplier = 0.25;
-                                const double performanceGate = 50.0;
-                                double xpAwarded = averagePeriodScore >= performanceGate ? averagePeriodScore * xpMultiplier : 0;
-                                member.TotalExperience += xpAwarded;
-                                Console.WriteLine($"  Score: {averagePeriodScore:F2}, XP awarded: {xpAwarded:F2} (gate={performanceGate}, mult={xpMultiplier}). New Total XP: {member.TotalExperience:F2}");
-                            }
-                            else
-                            {
-                                Console.WriteLine($"  Period '{_selectedPeriod}' already has data for {member.Name}. Skipping XP (dedup).");
-                            }
-
-                            updateTasks.Add(DataService.UpdateTeamMemberAsync(member));
-                            Console.WriteLine($"  Queueing XP update.");
-                        }
-                        else
-                        {
-                            Console.WriteLine($"  No numeric metrics found/parsed. No XP awarded.");
-                        }
-                    }
-                    else
-                    {
-                        Console.WriteLine($"  Skipping save & XP update for {member.Name} due to input errors.");
-                    }
-                } // End if member found in _inputValues
-                else
-                {
-                    Console.WriteLine($"WARNING: No input values found in dictionary for member {member.Name} (ID: {member.Id}). Skipping save.");
+                    var numeric = GetDoubleValueFromString(raw,key);
+                    if (!numeric.HasValue || !double.IsFinite(numeric.Value))
+                        throw new InvalidOperationException($"Check {key} for {member.Name}. No updates were sent.");
+                    scores.Add(CalculatePerformanceScore(key,numeric.Value,averages));
                 }
-            } // End loop through members
-            
-            // Wait for all database updates to complete
-            await Task.WhenAll(updateTasks);
-            Console.WriteLine("--- Update tasks completed ---");
-            
-            // --- Update _allMembersForRanking with latest XP --- 
-            if (_allMembersForRanking != null && _currentDepartmentMembers != null)
-            {
-                foreach(var updatedMember in _currentDepartmentMembers)
-                {
-                    var memberInGlobalList = _allMembersForRanking.FirstOrDefault(m => m.Id == updatedMember.Id);
-                    if (memberInGlobalList != null)
-                    {
-                        memberInGlobalList.TotalExperience = updatedMember.TotalExperience;
-                    }
-                }
-                Console.WriteLine("Synchronized TotalExperience in _allMembersForRanking.");
+                changes.Add(new(member.Id,member.Name,member.Department,patch,scores.Average()));
             }
-            // --- End Update --- 
-            
-            // Recalculate rankings based on potentially updated XP in the current list
-            Console.WriteLine("Recalculating rankings...");
-            CalculateAllRankings(); // Correct method call
-            
-            // Notify that metrics were updated
-            await AppState.NotifyMetricsUpdatedAsync();
-
-            // Display appropriate message based on parsing errors
-             if (anyInputErrors)
-             {
-                 _saveError = "Metrics saved, but some values could not be parsed. Check console logs.";
-                 _saveSuccessMessage = null;
-            }
-            else
-            {
-                 _saveSuccessMessage = "Metrics saved successfully!";
-                 _saveError = null; 
-            }
+            if (changes.Count == 0) { _saveError = "No changes to save. Blank cells keep saved values."; return; }
+            if (!await JSRuntime.InvokeAsync<bool>("confirm",
+                $"Save {changes.Sum(c => c.Values.Count)} changes for {changes.Count} people in {_selectedDepartment} for {_selectedPeriod}?")) return;
+            var receipt = await DataService.CommitTrackerAsync(_draft,_selectedPeriod,changes);
+            await LoadPeriod();
+            _saveSuccessMessage = $"Saved {receipt.Members} members and {receipt.Snapshots} history snapshots.";
+            try { await AppState.NotifyMetricsUpdatedAsync(); }
+            catch { _saveError = "Saved successfully. Reload to refresh other views."; }
         }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error in SaveMetrics: {ex}");
-            _saveError = $"An error occurred while saving: {ex.Message}";
-            _saveSuccessMessage = null;
-        }
-        finally
-        { 
-            _isSaving = false; // Ensure saving flag is reset
-            StateHasChanged(); // Update UI with messages/button state
-            Console.WriteLine("--- SaveMetrics Finished ---");
-        }
+        catch (Exception ex) { _saveError = ex.Message; }
+        finally { _isSaving = false; }
     }
-    
+
     // --- Helper Methods for Scoring --- 
 
     // Calculates team averages for the *current input values* before saving
@@ -584,7 +442,7 @@
         }
 
         var metricsForDept = _departmentMetrics[_selectedDepartment];
-        
+
         foreach (var metricKey in metricsForDept)
         {
             var values = new List<double>();
@@ -651,11 +509,11 @@
                  return numericValue <= 0 ? 100 : 0; // 100 if 0, 0 otherwise
             }
              if (numericValue <= 0) return 100; // Perfect score if 0
-            
+
             // Score relative to average/target. Higher ratio (avg/value) is better.
             double ratio = baseScoreTarget / numericValue;
             score = ratio * 50; // Base score scaled to 50 at target
-            
+
             // No bonus concept typically applied when lower is better, 
             // but you could define one if needed. Score is capped later.
         }
@@ -665,7 +523,7 @@
             {
                  return numericValue > 0 ? 100 : 50;
             }
-            
+
             // Calculate base score relative to the target (goal or average)
             double baseRatio = numericValue / baseScoreTarget;
             score = baseRatio * 100; // Achieving the target gives a score of 100
@@ -709,7 +567,7 @@
             // Assuming scoring uses the number directly (e.g., 21.1 for 21.1%):
             return parsedValue; 
         }
-        
+
         // Try parsing as int for specifically integer-based metrics if double failed (e.g., if input was just "120")
         // Note: double.TryParse above should handle integers too, but this is an extra check.
         if (metricKey == "BP" || metricKey == "PM" || metricKey == "Picks" || metricKey == "Units")
@@ -722,7 +580,7 @@
 
         return null; // Parsing failed
     }
-    
+
     // Helper to convert various object types to double? (used for scoring helper)
      private double? GetDoubleValue(object? value)
     {
@@ -746,7 +604,7 @@
     private void CalculateAllRankings()
     {
         if (_allMembersForRanking == null || !_allMembersForRanking.Any()) return;
-        Console.WriteLine($"Calculating rankings based on current-period performance for {_allMembersForRanking.Count} members."); 
+
 
         _departmentRankings = new Dictionary<string, List<RankedMember>>();
 
@@ -778,8 +636,7 @@
                 }
             }
 
-            Console.WriteLine($"  Processing department: {department} ({membersInDept.Count} members)");
-            
+
             var rankedList = membersInDept
                 .Select(member => new RankedMember
                 {
@@ -792,15 +649,9 @@
                 .Select((rm, index) => { rm.Rank = index + 1; return rm; })
                 .ToList();
 
-            Console.WriteLine($"    Ranked list for {department}:");
-            foreach(var rankedMember in rankedList.Take(5))
-            {
-                 Console.WriteLine($"      Rank {rankedMember.Rank}: {rankedMember.Name} (Score: {rankedMember.Score:F2})");
-            }
-
             _departmentRankings[department] = rankedList;
         }
-         Console.WriteLine("Ranking calculation complete. Triggering UI update.");
+
         InvokeAsync(StateHasChanged);
     }
 
@@ -841,7 +692,7 @@
         _uploadSuccess = false;
         StateHasChanged();
 
-        if (string.IsNullOrEmpty(_selectedDepartment) || string.IsNullOrEmpty(_selectedPeriod))
+        if (_draft == null || _isSaving || string.IsNullOrEmpty(_selectedDepartment) || string.IsNullOrEmpty(_selectedPeriod))
         {
             _uploadStatusMessage = "Please select a department and period first.";
             return;
@@ -853,7 +704,7 @@
             _uploadStatusMessage = "No file selected.";
             return;
         }
-        
+
         // Basic validation (optional: add size check)
         if (!file.Name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) && !file.Name.EndsWith(".xls", StringComparison.OrdinalIgnoreCase) && 
             !file.Name.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
@@ -867,7 +718,7 @@
             // Let the user know we're processing
             _uploadStatusMessage = "Reading file... This might take a moment for larger files.";
             StateHasChanged();
-            
+
             // Read the file as a base64 string
             byte[] fileData;
             using (var ms = new MemoryStream())
@@ -875,7 +726,7 @@
                 await file.OpenReadStream().CopyToAsync(ms);
                 fileData = ms.ToArray();
             }
-            
+
             // For CSV files, we can process directly
             if (file.Name.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
             {
@@ -884,7 +735,7 @@
                 HandlePastedData();
                 return;
             }
-            
+
             // For Excel files, ask the user to try CSV format instead
             _uploadStatusMessage = "For Excel files, please save as CSV format first or use the paste area below. " +
                                   "In Excel: File > Save As > CSV (Comma delimited)";
@@ -903,6 +754,7 @@
 
     private void HandlePastedData()
     {
+        if (_draft == null || _isSaving) return;
         _uploadStatusMessage = "Processing pasted data...";
         _uploadSuccess = false;
         StateHasChanged();
@@ -942,7 +794,7 @@
                      return;
                 }
             }
-            
+
             var headers = new Dictionary<int, string>();
             int nameColumn = -1;
             for (int i = 0; i < headerCells.Length; i++)
@@ -963,7 +815,7 @@
                 _uploadStatusMessage = "Could not find an 'Employee' column in the pasted data/CSV.";
                 return;
             }
-            
+
             // --- Find Metric Columns ---
             var departmentMetrics = _departmentMetrics[_selectedDepartment];
             // This dictionary maps the INTERNAL metric key to the 0-BASED column index in the CSV/pasted data
@@ -971,59 +823,23 @@
 
             // We already have the 'headers' dictionary: Dictionary<int ColumnIndex0Based, string HeaderText>
 
-            Console.WriteLine("--- Starting Metric Column Mapping ---");
-            Console.WriteLine($"Headers found (Index -> Text): {System.Text.Json.JsonSerializer.Serialize(headers)}"); // Log the headers we found
 
-            foreach (var internalMetricKey in departmentMetrics)
+
+            foreach (var key in departmentMetrics)
             {
-                Console.WriteLine($"Processing internal metric: '{internalMetricKey}'");
-                // Find the expected CSV header name for this internal key using the map
-                if (_internalKeyToCsvHeaderMap.TryGetValue(internalMetricKey, out var expectedCsvHeader))
-                {
-                    Console.WriteLine($"  Mapped to expected CSV header: '{expectedCsvHeader}'");
-                    // Now, search the actual headers found in the file to get the 0-based index
-                    bool foundMatch = false;
-                    foreach (var headerPair in headers) // headerPair is KeyValuePair<int Index0Based, string HeaderText>
-                    {
-                        if (headerPair.Value.Equals(expectedCsvHeader, StringComparison.OrdinalIgnoreCase))
-                        {
-                            int colIndex = headerPair.Key; // This is the 0-based index
-                            // Ensure we don't accidentally map the 'Employee' column index if names collide
-                            if (colIndex != nameColumn)
-                            {
-                                metricColumns.Add(internalMetricKey, colIndex);
-                                Console.WriteLine($"    MATCH FOUND: Storing '{internalMetricKey}' -> Index {colIndex}");
-                                foundMatch = true;
-                                break; // Found the header for this metric, move to the next metric
-                            }
-                            else
-                            {
-                                Console.WriteLine($"    Skipping potential match at index {colIndex} because it's the Employee column.");
-                            }
-                        }
-                    }
-
-                    if (!foundMatch)
-                    {
-                        // Expected CSV header from map was not found in the actual CSV file headers
-                        Console.WriteLine($"    NO MATCH: Expected CSV header '{expectedCsvHeader}' for metric '{internalMetricKey}' not found in uploaded data headers.");
-                    }
-                }
-                else
-                {
-                    // This internal metric key doesn't have a mapping defined in _internalKeyToCsvHeaderMap
-                    Console.WriteLine($"  NO MAPPING: No CSV header mapping defined for internal metric key '{internalMetricKey}'.");
-                }
+                var header = _internalKeyToCsvHeaderMap.GetValueOrDefault(key, key);
+                var matches = headers.Where(h => h.Key != nameColumn &&
+                    (h.Value.Equals(header, StringComparison.OrdinalIgnoreCase) ||
+                     h.Value.Equals(key, StringComparison.OrdinalIgnoreCase))).ToList();
+                if (matches.Count > 1) throw new InvalidOperationException($"Repeated column {key}.");
+                if (matches.Count == 1) metricColumns.Add(key, matches[0].Key);
             }
-            Console.WriteLine($"--- Finished Metric Column Mapping ---");
-            Console.WriteLine($"Resulting metricColumns (InternalKey -> Index): {System.Text.Json.JsonSerializer.Serialize(metricColumns)}"); // Log the final map
-
 
             if (!metricColumns.Any())
             {
                 // Updated message slightly
                 _uploadStatusMessage = $"Found 'Employee' column, but could not map any required metric columns ({string.Join(", ", departmentMetrics)}) based on expected CSV headers.";
-                Console.WriteLine(_uploadStatusMessage); // Log why we failed
+
                 return;
             }
 
@@ -1032,102 +848,26 @@
             var membersInDept = _currentDepartmentMembers ?? new List<TeamMember>();
             var assignedMemberIds = new HashSet<int>(); // Keep track of app members already assigned data in this run
 
-            Console.WriteLine($"--- Starting Row Processing ({lines.Length - 1} data rows) ---");
+            var staged = _inputValues.ToDictionary(x => x.Key, x => new Dictionary<string,string>(x.Value));
 
             for (int i = 1; i < lines.Length; i++) // Start from line 1 (skip header)
             {
                 var cells = lines[i].Split(delimiter);
-                if (cells.Length <= nameColumn) { Console.WriteLine($"Skipping row {i + 1}: Not enough columns based on delimiter '{delimiter}'."); continue; }
+                if (cells.Length != headerCells.Length) throw new InvalidOperationException($"Check the column count on row {i + 1}.");
 
                 var fullCsvName = cells[nameColumn]?.Trim();
-                if (string.IsNullOrEmpty(fullCsvName)) { Console.WriteLine($"Skipping row {i + 1}: Employee name is empty."); continue; }
+                if (string.IsNullOrEmpty(fullCsvName)) continue;
 
-                // --- Refined Name Matching V4 ---
-                TeamMember? matchedMember = null;
-                var csvNameParts = fullCsvName.Split(new[] { ' ' }, 2);
-                var csvFirstName = csvNameParts[0];
-                var csvLastName = csvNameParts.Length > 1 ? csvNameParts[1] : "";
-
-                // --- Special Case/Alias Mapping ---
-                if (fullCsvName.Equals("Vinicius Domingues", StringComparison.OrdinalIgnoreCase))
-                {
-                    matchedMember = membersInDept.FirstOrDefault(m => m.Name != null && m.Name.Equals("Vinny", StringComparison.OrdinalIgnoreCase));
-                    if (matchedMember != null)
-                    {
-                        Console.WriteLine($"Match FOUND via special case for CSV '{fullCsvName}' -> App '{matchedMember.Name}'");
-                    }
-                }
-                // Add other aliases here if needed
-                // --- End Special Case ---
-
-                // 1. Try for an exact full name match (if not already matched by special case)
+                var matchedMember = membersInDept.SingleOrDefault(m => m.Name.Equals(fullCsvName,StringComparison.OrdinalIgnoreCase));
                 if (matchedMember == null)
-                {
-                    matchedMember = membersInDept.FirstOrDefault(m =>
-                        m.Name != null &&
-                        m.Name.Equals(fullCsvName, StringComparison.OrdinalIgnoreCase));
-                    if (matchedMember != null)
-                    {
-                        Console.WriteLine($"Match FOUND via exact name for CSV '{fullCsvName}' -> App '{matchedMember.Name}'");
-                    }
-                }
-
-                // 2. If still no match, try the first name + last name contains logic (Fallback)
-                if (matchedMember == null)
-                {
-                    var potentialMatches = new List<TeamMember>();
-                    foreach (var potentialMember in membersInDept)
-                    {
-                        if (potentialMember.Name == null) continue;
-                        var appNameParts = potentialMember.Name.Split(new[] { ' ' }, 2);
-                        var appFirstName = appNameParts[0];
-                        var appLastName = appNameParts.Length > 1 ? appNameParts[1] : "";
-
-                        if (appFirstName.Equals(csvFirstName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            if (string.IsNullOrEmpty(appLastName) || (!string.IsNullOrEmpty(csvLastName) && csvLastName.Contains(appLastName, StringComparison.OrdinalIgnoreCase)))
-                            {
-                                potentialMatches.Add(potentialMember);
-                            }
-                        }
-                    }
-
-                    if (potentialMatches.Count == 1)
-                    {
-                        matchedMember = potentialMatches[0];
-                        Console.WriteLine($"Match FOUND via fallback logic for CSV '{fullCsvName}' -> App '{matchedMember.Name}'");
-                    }
-                    else if (potentialMatches.Count > 1)
-                    {
-                        Console.WriteLine($"Ambiguous Match Warning (Fallback): CSV name '{fullCsvName}' potentially matched multiple members: [{string.Join(", ", potentialMatches.Select(p => p.Name))}]. Skipping row {i + 1}.");
-                        // matchedMember remains null
-                    }
-                }
-
-                // --- Final Check and Overwrite Prevention ---
-                if (matchedMember == null)
-                {
-                    Console.WriteLine($"No unique match found for CSV name: '{fullCsvName}'. Skipping row {i + 1}.");
-                    continue;
-                }
-
-                // Check if this app member already got data assigned in this run
-                if (assignedMemberIds.Contains(matchedMember.Id))
-                {
-                    Console.WriteLine($"Conflict: App member '{matchedMember.Name}' (ID: {matchedMember.Id}) has already been assigned data in this run. Skipping CSV row for '{fullCsvName}'.");
-                    continue; // Skip this CSV row to prevent overwrite
-                }
+                    throw new InvalidOperationException($"Row {i+1} needs an exact roster name. No changes were staged.");
+                if (!assignedMemberIds.Add(matchedMember.Id))
+                    throw new InvalidOperationException($"Duplicate member on row {i+1}. No changes were staged.");
                 // --- End Final Check ---
 
                 // --- Process Metrics for Matched Member ---
-                Console.WriteLine($"Processing metrics for matched member: '{matchedMember.Name}' (ID: {matchedMember.Id}) from CSV row {i + 1}");
-                assignedMemberIds.Add(matchedMember.Id); // Mark this member as assigned FOR THIS RUN
 
-                if (!_inputValues.ContainsKey(matchedMember.Id))
-                {
-                    _inputValues[matchedMember.Id] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                }
-                
+
                 foreach (var kvp in metricColumns) // metricColumns maps InternalKey -> CSV_Index
                 {
                     var internalMetricKey = kvp.Key;
@@ -1136,21 +876,17 @@
                     if (colIndex >= 0 && colIndex < cells.Length) // Ensure colIndex is valid and cell exists
                     {
                         var cellValue = cells[colIndex]?.Trim();
-                        _inputValues[matchedMember.Id][internalMetricKey] = cellValue ?? string.Empty;
-                        // Console.WriteLine($"  Updating {internalMetricKey} with value '{cellValue}' from column index {colIndex}"); // Optional: Deeper logging
-                    }
-                    else
-                    {
-                        Console.WriteLine($"  WARNING: Invalid column index {colIndex} calculated for metric {internalMetricKey}. Cannot get value for row {i + 1}.");
+                        if (!string.IsNullOrWhiteSpace(cellValue)) staged[matchedMember.Id][internalMetricKey] = cellValue;
                     }
                 }
                 updatedCount++;
             } // End row loop
-            Console.WriteLine($"--- Finished Row Processing ---");
+
 
             if (updatedCount > 0)
             {
-                _uploadStatusMessage = $"Successfully processed pasted data. Updated metrics for {updatedCount} member(s).";
+                _inputValues = staged;
+                _uploadStatusMessage = $"Staged metrics for {updatedCount} members. Review before saving.";
                 _uploadSuccess = true;
                  _pastedData = string.Empty; // Clear paste area on success
             }
@@ -1165,7 +901,7 @@
             _uploadStatusMessage = $"Error processing pasted data: {ex.Message}";
             _uploadSuccess = false;
              // Log the full exception for debugging
-            Console.WriteLine($"Error in HandlePastedData: {ex}");
+
         }
         finally
         {
@@ -1177,7 +913,7 @@
 
     private void ClearInputs()
     {
-        _inputValues.Clear();
+        InitializeInputValues();
         _saveError = null;
         _saveSuccessMessage = null;
         StateHasChanged();

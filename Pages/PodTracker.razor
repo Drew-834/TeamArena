@@ -298,7 +298,7 @@
                         </div>
 
                         <div class="flex flex-wrap items-center gap-4">
-                            <button @onclick="HandlePastedData" disabled="@_isParsing" class="elden-btn elden-btn-primary">
+                            <button @onclick="HandlePastedData" disabled="@(_isParsing || _isSaving || _draft == null)" class="elden-btn elden-btn-primary">
                                 @(_isParsing ? "Processing..." : "Process Pasted Data")
                             </button>
                             @if (!string.IsNullOrEmpty(_uploadStatusMessage))
@@ -361,7 +361,7 @@
                                 @if (_parsedPodData.Any())
                                 {
                                     <div class="mt-4 flex flex-wrap gap-3">
-                                        <button @onclick="SaveAllPods" disabled="@_isSaving" class="elden-btn elden-btn-primary">
+                                        <button @onclick="SaveAllPods" disabled="@(_isSaving || _isParsing || _draft == null)" class="elden-btn elden-btn-primary">
                                             @(_isSaving ? "Saving All..." : $"Save All {_parsedPodData.Count} Teams")
                                         </button>
                                         <button @onclick="ClearParseResults" class="elden-btn">Clear Results</button>
@@ -460,10 +460,10 @@
                         </div>
 
                         <div class="mt-6 flex flex-wrap items-center justify-end gap-4">
-                            <button @onclick="SaveMetrics" disabled="@(_isSaving || string.IsNullOrEmpty(_selectedPod))" class="elden-btn elden-btn-primary">
+                            <button @onclick="SaveMetrics" disabled="@(_isSaving || _draft == null || _parsedPodData.Any() || string.IsNullOrEmpty(_selectedPod))" class="elden-btn elden-btn-primary">
                                 @(_isSaving ? "Saving..." : "Save Current Team")
                             </button>
-                            <button @onclick="ClearInputs" class="text-sm underline" style="color: var(--er-text-dim);">Clear Inputs</button>
+                            <button @onclick="ClearInputs" class="text-sm underline" style="color: var(--er-text-dim);">Reset fields</button>
                         </div>
                         @if (!string.IsNullOrEmpty(_saveSuccessMessage))
                         {
@@ -493,7 +493,7 @@
     // ── Data ──
     private List<string> _pods = new();
     private string? _selectedPod;
-    private string _selectedPeriod = DateTime.Today.ToString("yyyy-MM-dd");
+    private string _selectedPeriod = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     private List<TeamMember>? _currentPodMembers;
     private Dictionary<int, Dictionary<string, string>> _inputValues = new();
     private List<TeamMember>? _allPodMembers;
@@ -531,7 +531,8 @@
     private Dictionary<string, Dictionary<int, Dictionary<string, string>>> _parsedPodData = new();
     /// <summary>Per-member company rank from latest paste (new format); applied on save.</summary>
     private Dictionary<int, int?> _parsedCompanyRanks = new();
-    private HashSet<int> _membersPendingDepartmentUpdate = new();
+    private TrackerDraft? _draft;
+    private int _nextTemporaryId = -1;
 
     // ── Constants ──
     private static readonly List<string> _podMetricKeys = PodMetricCatalog.AllMetrics.ToList();
@@ -586,28 +587,31 @@
     {
         try
         {
+            if (!Session.IsAdmin) return;
             await ReloadAllPodMembersAsync();
             CalculateAllRankings();
             CalculateFocusFive();
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Console.WriteLine($"Error in PodTracker init: {ex.Message}");
+            _saveError = "Could not load the current tracker. Reload before saving.";
         }
         await InvokeAsync(StateHasChanged);
     }
 
     private async Task ReloadAllPodMembersAsync()
     {
-        var allMembers = (await DataService.GetTeamMembersAsync())?.ToList() ?? new List<TeamMember>();
-        _allPodMembers = allMembers
-            .Where(m => !_regularDepartments.Contains(m.Department))
-            .GroupBy(m => m.Name.Trim().ToLowerInvariant())
-            .Select(g => g.OrderByDescending(m => m.Id).First())
-            .ToList();
+        _draft = await DataService.LoadTrackerAsync(_selectedPeriod);
+        RestoreDraftRoster();
+    }
 
+    private void RestoreDraftRoster()
+    {
+        _nextTemporaryId = -1;
+        _allPodMembers = (_draft?.Members ?? new List<TeamMember>())
+            .Where(m => PodMetricCatalog.IsPodDepartment(m.Department))
+            .Select(m => m.DraftCopy()).ToList();
         _pods = _allPodMembers
-            .Where(m => m.MetricRecords?.Any() == true || _parsedPodData.ContainsKey(m.Department))
             .Select(m => m.Department)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(d => d)
@@ -664,12 +668,13 @@
         // If we have parsed data for this pod, overlay it
         if (_parsedPodData.TryGetValue(_selectedPod, out var podData))
         {
-            foreach (var (memberId, values) in podData)
+            foreach (var (memberId, values) in podData.ToArray())
             {
                 if (_inputValues.ContainsKey(memberId))
                 {
                     foreach (var (key, val) in values)
-                        _inputValues[memberId][key] = val;
+                        if (!string.IsNullOrWhiteSpace(val)) _inputValues[memberId][key] = val;
+                    podData[memberId] = _inputValues[memberId];
                 }
             }
         }
@@ -684,7 +689,7 @@
         foreach (var member in _currentPodMembers)
         {
             var memberInputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var key in _podMetricKeys) memberInputs[key] = string.Empty;
+            foreach (var key in _podMetricKeys) memberInputs[key] = _draft?.Original(member.Id,key) ?? "";
             _inputValues[member.Id] = memberInputs;
         }
     }
@@ -872,12 +877,12 @@
 
                     try
                     {
-                        await DataService.AddTeamMemberAsync(newMember);
+                        newMember.Id = _nextTemporaryId--;
                         _allPodMembers ??= new List<TeamMember>();
                         _allPodMembers.Add(newMember);
                         matched = newMember;
                         activePod.NewMembers.Add(memberName);
-                        _parseLog.Add($"★ Created '{memberName}' in '{activePod.SystemName}'");
+                        _parseLog.Add($"★ Staged '{memberName}' in '{activePod.SystemName}'");
                     }
                     catch (Exception ex)
                     {
@@ -909,7 +914,7 @@
                     ["AccAttach"] = CleanPercentage(SafeGet(cells, accCol))
                 };
 
-                _parseLog.Add($"Row {rowNum}: Name={memberName} | RPH={values["RPH"]} | AppEff={values["AppEff"]} | PMEff={values["PMEff"]} | Warranty={values["WarrantyAttach"]}% | Acc={values["AccAttach"]}%");
+
 
                 // Extract per-person target goals from the right-hand side of the sheet
                 if (cells.Length >= 6 && matched != null)
@@ -970,16 +975,9 @@
 
                 if (!_parsedPodData.ContainsKey(activePod.SystemName))
                     _parsedPodData[activePod.SystemName] = new();
+                if (_parsedPodData.Values.Any(rows => rows.ContainsKey(matched.Id)))
+                    throw new InvalidOperationException($"Repeated row for {matched.Name}. Check your sheet.");
                 _parsedPodData[activePod.SystemName][matched.Id] = values;
-            }
-
-            // Persist any updated per-person targets
-            if (membersNeedingGoalUpdate.Any())
-            {
-                foreach (var member in membersNeedingGoalUpdate.Values)
-                {
-                    await DataService.UpdateTeamMemberAsync(member);
-                }
             }
 
             _parseResults = results;
@@ -999,7 +997,7 @@
 
             _uploadSuccess = (totalMatched + totalNew) > 0;
             _uploadStatusMessage = $"Parsed {totalMatched + totalNew} members across {results.Count} teams.";
-            if (totalNew > 0) _uploadStatusMessage += $" ({totalNew} new members created)";
+            if (totalNew > 0) _uploadStatusMessage += $" ({totalNew} new members proposed)";
             if (totalUnmatched > 0) _uploadStatusMessage += $" ({totalUnmatched} could not be matched)";
 
             _pastedData = string.Empty;
@@ -1016,7 +1014,9 @@
             _uploadStatusMessage = $"Parse error: {ex.Message}";
             _uploadSuccess = false;
             _parseLog.Add($"✗ Fatal: {ex.Message}");
-            Console.WriteLine($"PodTracker parse error: {ex}");
+            _parsedPodData.Clear();
+            RestoreDraftRoster();
+            LoadMembersForSelectedPod();
         }
         finally
         {
@@ -1031,10 +1031,8 @@
 
     private async Task HandlePastedData()
     {
-        _parseResults = null;
-        _parseLog.Clear();
-        _parsedPodData.Clear();
-        _parsedCompanyRanks.Clear();
+        if (_draft == null || _isSaving || _isParsing) return;
+        ClearParseResults();
         _uploadStatusMessage = null;
         _uploadSuccess = false;
         _isParsing = true;
@@ -1062,7 +1060,7 @@
 
             if (isNewFormat)
             {
-                await HandlePastedData_NewFormat(lines);
+                HandlePastedData_NewFormat(lines);
             }
             else
             {
@@ -1074,7 +1072,9 @@
             _uploadStatusMessage = $"Parse error: {ex.Message}";
             _uploadSuccess = false;
             _parseLog.Add($"✗ Fatal: {ex.Message}");
-            Console.WriteLine($"PodTracker parse error: {ex}");
+            _parsedPodData.Clear();
+            RestoreDraftRoster();
+            LoadMembersForSelectedPod();
         }
         finally
         {
@@ -1086,7 +1086,7 @@
     // ══════════════════════════════════════════════════════════
     //  NEW FORMAT PARSER - Employee Relative Performance Dashboard
     // ══════════════════════════════════════════════════════════
-    private async Task HandlePastedData_NewFormat(string[] lines)
+    private void HandlePastedData_NewFormat(string[] lines)
     {
         var parseResult = _importParser.Parse(string.Join(Environment.NewLine, lines), _allPodMembers ?? new List<TeamMember>());
         _parseLog = parseResult.Logs.Select(log => log.ToDisplayString()).ToList();
@@ -1122,11 +1122,11 @@
 
                     try
                     {
-                        await DataService.AddTeamMemberAsync(newMember);
+                        newMember.Id = _nextTemporaryId--;
                         _allPodMembers ??= new List<TeamMember>();
                         _allPodMembers.Add(newMember);
                         member = newMember;
-                        _parseLog.Add($"★ Created '{row.MemberName}' in '{parsedPod.SystemName}'.");
+                        _parseLog.Add($"★ Staged '{row.MemberName}' in '{parsedPod.SystemName}'.");
                     }
                     catch (Exception ex)
                     {
@@ -1144,7 +1144,6 @@
 
                 if (!member.Department.Equals(parsedPod.SystemName, StringComparison.OrdinalIgnoreCase))
                 {
-                    _membersPendingDepartmentUpdate.Add(member.Id);
                     member.Department = parsedPod.SystemName;
                 }
 
@@ -1154,6 +1153,8 @@
                     _parsedPodData[parsedPod.SystemName] = podData;
                 }
 
+                if (_parsedPodData.Values.Any(rows => rows.ContainsKey(member.Id)))
+                    throw new InvalidOperationException($"Repeated row for {member.Name}. Check your sheet.");
                 podData[member.Id] = new Dictionary<string, string>(row.MetricValues, StringComparer.OrdinalIgnoreCase);
                 _parsedCompanyRanks[member.Id] = row.CompanyRank;
 
@@ -1743,7 +1744,7 @@
         csvName = csvName.Trim();
 
         // Exact match
-        var match = members.FirstOrDefault(m => m.Name.Equals(csvName, StringComparison.OrdinalIgnoreCase));
+        var match = members.SingleOrDefault(m => m.Name.Equals(csvName, StringComparison.OrdinalIgnoreCase));
         if (match != null) return match;
 
         // First + last name match (handles slight differences)
@@ -1753,7 +1754,7 @@
             string csvFirst = csvParts[0];
             string csvLast = csvParts[^1];
 
-            match = members.FirstOrDefault(m =>
+            match = members.SingleOrDefault(m =>
             {
                 var mParts = m.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 if (mParts.Length < 2) return false;
@@ -1770,20 +1771,9 @@
             var firstNameMatches = members
                 .Where(m => m.Name.Split(' ')[0].Equals(csvFirst, StringComparison.OrdinalIgnoreCase))
                 .ToList();
-            if (firstNameMatches.Count == 1) return firstNameMatches[0];
+            if (csvParts.Length == 1 && firstNameMatches.Count == 1) return firstNameMatches[0];
+            if (firstNameMatches.Count > 1) throw new InvalidOperationException($"Ambiguous member {csvName}. Use the full name.");
         }
-
-        // Contains match (catches partial names, nicknames, etc.)
-        if (csvParts.Length >= 2)
-        {
-            foreach (var m in members)
-            {
-                bool firstMatch = m.Name.Contains(csvParts[0], StringComparison.OrdinalIgnoreCase);
-                bool lastMatch = csvParts.Length > 1 && m.Name.Contains(csvParts[^1], StringComparison.OrdinalIgnoreCase);
-                if (firstMatch && lastMatch) return m;
-            }
-        }
-
         return null;
     }
 
@@ -1813,293 +1803,74 @@
         return TrackerValueSanitizer.ParseNullableDouble(raw);
     }
 
-    // ── Save: current pod ──
-    private async Task SaveMetrics()
+    private Task SaveMetrics() => SaveChanges(false);
+    private Task SaveAllPods() => SaveChanges(true);
+
+    private async Task SaveChanges(bool all)
     {
-        if (_isSaving) return;
-        _isSaving = true; _saveError = null; _saveSuccessMessage = null;
-
-        if (_currentPodMembers == null || string.IsNullOrEmpty(_selectedPod))
-        { _saveError = "Team must be selected."; _isSaving = false; StateHasChanged(); return; }
-
+        if (_isSaving || _isParsing || _draft == null || _allPodMembers == null) return;
+        _isSaving = true;
+        _saveError = _saveSuccessMessage = null;
         try
         {
-            await SavePodMembers(_currentPodMembers, _inputValues);
-            await AppState.NotifyMetricsUpdatedAsync();
-            await ReloadAllPodMembersAsync();
-            LoadMembersForSelectedPod();
-            CalculateAllRankings();
-            CalculateFocusFive();
-
-            // Auto-backup
-            await AutoBackupPod(_selectedPod);
-
-            _saveSuccessMessage = $"Saved and backed up metrics for {_selectedPod}!";
-        }
-        catch (Exception ex)
-        {
-            _saveError = $"Error: {ex.Message}";
-        }
-        finally { _isSaving = false; StateHasChanged(); }
-    }
-
-    // ── Save: all parsed pods at once ──
-    private async Task SaveAllPods()
-    {
-        if (_isSaving || string.IsNullOrEmpty(_selectedPeriod)) return;
-        _isSaving = true; _saveError = null; _saveSuccessMessage = null;
-        StateHasChanged();
-
-        int savedPods = 0;
-        int savedMembers = 0;
-        var errors = new List<string>();
-
-        try
-        {
-            var parsedPodNames = _parsedPodData.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var (podName, podData) in _parsedPodData)
+            if (_selectedPeriod != DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+                throw new InvalidOperationException("The date changed. Reload before entering today's metrics.");
+            if (_parseResults?.Any(x => x.UnmatchedNames.Any()) == true ||
+                _parseLog.Any(x => x.StartsWith("✗")) || (_parsedPodData.Count > 0 && !_uploadSuccess))
+                throw new InvalidOperationException("Resolve unmatched or duplicate rows and process the sheet again.");
+            var changes = new List<TrackerChange>();
+            var preview = new List<string>();
+            foreach (var member in _allPodMembers)
             {
-                var podMembers = _allPodMembers?
-                    .Where(m => m.Department.Equals(podName, StringComparison.OrdinalIgnoreCase))
-                    .ToList() ?? new();
+                if (!all && member.Department != _selectedPod) continue;
+                var source = all ? _parsedPodData.GetValueOrDefault(member.Department) : _inputValues;
+                if (source == null || !source.TryGetValue(member.Id, out var inputs)) continue;
+                var patch = _draft.Changes(member.Id, inputs);
+                var old = _draft.Members.FirstOrDefault(m => m.Id == member.Id);
+                var rank = _parsedCompanyRanks.GetValueOrDefault(member.Id);
+                bool goals = old != null && (old.RphGoal != member.RphGoal || old.AppEffGoal != member.AppEffGoal ||
+                    old.PmEffGoal != member.PmEffGoal || old.WarrantyAttachGoal != member.WarrantyAttachGoal ||
+                    old.AccAttachGoal != member.AccAttachGoal);
+                if (patch.Count == 0 && old?.Department == member.Department && !goals &&
+                    (!rank.HasValue || old?.CompanyRank == rank)) continue;
+                foreach (var (key, raw) in patch)
+                    if (!double.TryParse(raw, NumberStyles.Any, CultureInfo.InvariantCulture, out var value) || !double.IsFinite(value))
+                        throw new InvalidOperationException($"Check {key} for {member.Name}. No updates were sent.");
 
-                if (!podMembers.Any()) continue;
-
-                var podInputs = new Dictionary<int, Dictionary<string, string>>();
-                foreach (var (memberId, values) in podData)
-                {
-                    if (podMembers.Any(m => m.Id == memberId))
-                        podInputs[memberId] = values;
-                }
-
-                try
-                {
-                    await SavePodMembers(podMembers.Where(m => podInputs.ContainsKey(m.Id)).ToList(), podInputs);
-
-                    var omittedMembers = podMembers
-                        .Where(m => !podInputs.ContainsKey(m.Id))
-                        .ToList();
-                    foreach (var omitted in omittedMembers)
-                    {
-                        await DataService.SaveMetricRecordsForPeriodAsync(omitted.Id, _selectedPeriod!, new List<MetricRecord>());
-                    }
-
-                    savedPods++;
-                    savedMembers += podInputs.Count;
-                }
-                catch (Exception ex)
-                {
-                    errors.Add($"{podName}: {ex.Message}");
-                }
+                var scored = member.DraftCopy();
+                scored.MetricRecords = inputs.Select(kv => new MetricRecord {
+                    TeamMemberId = member.Id, Period = _selectedPeriod, MetricKey = kv.Key,
+                    Value = string.IsNullOrWhiteSpace(kv.Value) ? _draft.Original(member.Id,kv.Key) : kv.Value
+                }).ToList();
+                changes.Add(new(member.Id,member.Name,member.Department,patch,GetWeightedScoreForMember(scored),
+                    rank,member.RphGoal,member.AppEffGoal,member.PmEffGoal,member.WarrantyAttachGoal,member.AccAttachGoal));
+                if (old == null) preview.Add($"Add {member.Name} to {member.Department}");
+                else if (old.Department != member.Department) preview.Add($"Move {member.Name} from {old.Department} to {member.Department}");
+                if (goals) preview.Add($"Update goals for {member.Name}");
             }
-
-            var stalePodMembers = (_allPodMembers ?? new List<TeamMember>())
-                .Where(m => PodMetricCatalog.IsPodDepartment(m.Department) && !parsedPodNames.Contains(m.Department))
-                .ToList();
-
-            foreach (var staleMember in stalePodMembers)
-            {
-                await DataService.SaveMetricRecordsForPeriodAsync(staleMember.Id, _selectedPeriod!, new List<MetricRecord>());
-            }
-
-            CalculateAllRankings();
-            await AppState.NotifyMetricsUpdatedAsync();
-            await ReloadAllPodMembersAsync();
-            LoadMembersForSelectedPod();
-            CalculateFocusFive();
-
-            // Auto-backup: create snapshot for each saved pod
-            int backupCount = 0;
+            if (changes.Count == 0) { _saveError = "No changes to save. Blank cells preserve saved values."; return; }
+            var count = changes.Sum(c => c.Values.Count);
+            var details = string.Join("\n", preview);
+            if (!await JSRuntime.InvokeAsync<bool>("confirm",
+                $"Save {count} metric changes for {changes.Count} people on {_selectedPeriod}? Blank and omitted cells stay unchanged.\n{details}")) return;
+            var receipt = await DataService.CommitTrackerAsync(_draft,_selectedPeriod,changes);
+            _draft = null;
+            ClearParseResults();
+            _saveSuccessMessage = $"Saved {receipt.Members} members and {receipt.Snapshots} history snapshots.";
             try
             {
-                var freshMembers = (await DataService.GetTeamMembersAsync())?.ToList() ?? new();
-                foreach (var podName in _parsedPodData.Keys)
-                {
-                    var podMembers = freshMembers
-                        .Where(m => m.Department.Equals(podName, StringComparison.OrdinalIgnoreCase))
-                        .ToList();
-                    if (!podMembers.Any()) continue;
-
-                    var snapshotData = podMembers.Select(m => new
-                    {
-                        m.Name, m.Id,
-                        WeightedScore = GetWeightedScoreForMember(m).ToString("F1", CultureInfo.InvariantCulture),
-                        Metrics = _podMetricKeys.ToDictionary(k => k, k =>
-                        {
-                            var rec = m.MetricRecords?.FirstOrDefault(r => r.MetricKey.Equals(k, StringComparison.OrdinalIgnoreCase));
-                            return rec?.Value ?? "—";
-                        })
-                    }).ToList();
-
-                    await DataService.SavePodSnapshotAsync(new GameScoreboard.Models.PodSnapshot
-                    {
-                        PodName = podName,
-                        Label = _selectedPeriod,
-                        JsonData = System.Text.Json.JsonSerializer.Serialize(snapshotData)
-                    });
-                    backupCount++;
-                }
+                await ReloadAllPodMembersAsync();
+                LoadMembersForSelectedPod();
+                CalculateAllRankings();
+                await AppState.NotifyMetricsUpdatedAsync();
+                _saveSuccessMessage = $"Saved {receipt.Members} members and {receipt.Snapshots} history snapshots.";
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[PodTracker] Auto-backup error: {ex.Message}");
-            }
-
-            _saveSuccessMessage = $"Saved {savedMembers} members across {savedPods} teams! Auto-backed up {backupCount} teams.";
-            if (errors.Any())
-                _saveError = $"Errors in: {string.Join("; ", errors)}";
+            catch { _saveError = "Save and backup succeeded. Reload to refresh the view."; }
         }
-        catch (Exception ex)
-        {
-            _saveError = $"Error: {ex.Message}";
-        }
-        finally { _isSaving = false; StateHasChanged(); }
+        catch (Exception ex) { _saveError = ex.Message; }
+        finally { _isSaving = false; }
     }
 
-    private async Task SavePodMembers(List<TeamMember> members, Dictionary<int, Dictionary<string, string>> inputValues)
-    {
-        var updateTasks = new List<Task>();
-
-        foreach (var member in members)
-        {
-            if (!inputValues.TryGetValue(member.Id, out var memberInputs)) continue;
-
-            bool hasParsedRank = _parsedCompanyRanks.TryGetValue(member.Id, out var pr) && pr.HasValue;
-            if (hasParsedRank)
-                member.CompanyRank = pr;
-
-            bool hasAnyValue = memberInputs.Values.Any(v => !string.IsNullOrWhiteSpace(v));
-            if (!hasAnyValue)
-            {
-                if (hasParsedRank)
-                    updateTasks.Add(DataService.UpdateTeamMemberAsync(member));
-                continue;
-            }
-
-            var records = new List<MetricRecord>();
-            double totalWeightedScore = 0;
-            int applicableWeight = 0;
-            var applicableMetrics = GetMetricsForDepartment(member.Department);
-
-            foreach (var metricKey in _podMetricKeys)
-            {
-                string rawVal = memberInputs.GetValueOrDefault(metricKey, "")?.Trim() ?? "";
-                records.Add(new MetricRecord { TeamMemberId = member.Id, Period = _selectedPeriod!, MetricKey = metricKey, Value = rawVal });
-
-                if (!applicableMetrics.Contains(metricKey))
-                {
-                    continue;
-                }
-
-                if (double.TryParse(rawVal, NumberStyles.Any, CultureInfo.InvariantCulture, out double numVal))
-                {
-                    int weight = PodMetricCatalog.GetWeight(metricKey);
-                    double normalized;
-
-                    if (metricKey == "Surveys" && numVal == 0)
-                        normalized = 0;
-                    else if ((metricKey == "AppEff" || metricKey == "PMEff"))
-                    {
-                        double target = PodMetricCatalog.GetTarget(metricKey);
-                        normalized = target > 0 && numVal > 0 && numVal < 20000 ? (target / numVal) * 100.0 : 0;
-                    }
-                    else
-                    {
-                        double target = PodMetricCatalog.GetTarget(metricKey);
-                        normalized = target > 0 ? (numVal / target) * 100.0 : 0;
-                    }
-
-                    if (normalized > 100)
-                    {
-                        double excess = normalized - 100;
-                        double bonus = 15.0 * Math.Log(1 + excess / 20.0);
-                        normalized = 100 + Math.Min(bonus, 25.0);
-                    }
-
-                    normalized = Math.Clamp(normalized, 0, 125);
-                    totalWeightedScore += normalized * weight;
-                    applicableWeight += weight;
-                }
-            }
-
-            var existingRecords = await DataService.GetMetricRecordsAsync(memberId: member.Id, period: _selectedPeriod!);
-            bool alreadyHadData = existingRecords != null && existingRecords.Any();
-
-            updateTasks.Add(DataService.SaveMetricRecordsForPeriodAsync(member.Id, _selectedPeriod!, records));
-
-            bool shouldPersistMember = _membersPendingDepartmentUpdate.Contains(member.Id) || hasParsedRank;
-            if (applicableWeight > 0 && !alreadyHadData)
-            {
-                const double xpMultiplier = 0.25;
-                const double performanceGate = 50.0;
-                double avgScore = totalWeightedScore / applicableWeight;
-                double xpAwarded = avgScore >= performanceGate ? avgScore * xpMultiplier : 0;
-                member.TotalExperience += xpAwarded;
-                shouldPersistMember = true;
-            }
-
-            if (shouldPersistMember)
-            {
-                updateTasks.Add(DataService.UpdateTeamMemberAsync(member));
-            }
-        }
-
-        await Task.WhenAll(updateTasks);
-        foreach (var member in members)
-        {
-            _membersPendingDepartmentUpdate.Remove(member.Id);
-        }
-
-        // Sync XP and CompanyRank to master list
-        if (_allPodMembers != null)
-        {
-            foreach (var updated in members)
-            {
-                var global = _allPodMembers.FirstOrDefault(m => m.Id == updated.Id);
-                if (global != null)
-                {
-                    global.TotalExperience = updated.TotalExperience;
-                    global.CompanyRank = updated.CompanyRank;
-                }
-            }
-        }
-    }
-
-    private async Task AutoBackupPod(string podName)
-    {
-        try
-        {
-            var freshMembers = (await DataService.GetTeamMembersAsync())?.ToList() ?? new();
-            var podMembers = freshMembers
-                .Where(m => m.Department.Equals(podName, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            if (!podMembers.Any()) return;
-
-            var snapshotData = podMembers.Select(m => new
-            {
-                m.Name, m.Id,
-                WeightedScore = GetWeightedScoreForMember(m).ToString("F1", CultureInfo.InvariantCulture),
-                Metrics = _podMetricKeys.ToDictionary(k => k, k =>
-                {
-                    var rec = m.MetricRecords?.FirstOrDefault(r => r.MetricKey.Equals(k, StringComparison.OrdinalIgnoreCase));
-                    return rec?.Value ?? "—";
-                })
-            }).ToList();
-
-            await DataService.SavePodSnapshotAsync(new GameScoreboard.Models.PodSnapshot
-            {
-                PodName = podName,
-                Label = _selectedPeriod,
-                JsonData = System.Text.Json.JsonSerializer.Serialize(snapshotData)
-            });
-            Console.WriteLine($"[PodTracker] Auto-backup saved for pod '{podName}'");
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[PodTracker] Auto-backup error for '{podName}': {ex.Message}");
-        }
-    }
 
     private double GetWeightedScoreForMember(TeamMember member)
     {
@@ -2249,6 +2020,17 @@
     }
 
     // ── Clear / Nav ──
-    private void ClearInputs() { InitializeInputValues(); _saveError = null; _saveSuccessMessage = null; StateHasChanged(); }
-    private void ClearParseResults() { _parseResults = null; _parseLog.Clear(); _parsedPodData.Clear(); _parsedCompanyRanks.Clear(); StateHasChanged(); }
+    private void ClearInputs() => LoadMembersForSelectedPod();
+    private void ClearParseResults()
+    {
+        _parseResults = null;
+        _parseLog.Clear();
+        _parsedPodData.Clear();
+        _parsedCompanyRanks.Clear();
+        _uploadStatusMessage = null;
+        RestoreDraftRoster();
+        if (_selectedPod != null && !_pods.Contains(_selectedPod)) _selectedPod = null;
+        LoadMembersForSelectedPod();
+        CalculateAllRankings();
+    }
 }

@@ -42,23 +42,26 @@ Deno.serve(async (req)=>{
       const code=String(body.code||"").trim().toLowerCase();
       requireValue(validName.test(name) && /^[0-9a-f]{32}$/.test(code));
       requireValue(typeof body.password==="string" && body.password.length>=12 && body.password.length<=128);
-      await db.begin(async tx=>{
-        const [invite]=await tx`delete from teamarena.setup_codes c
-          where username=${name} and code_hash=sha256(convert_to(${code}::text,'UTF8'))
-          and expires_at>now() and exists (select 1 from teamarena.access_list a where a.user_id=c.issued_by and a.access_level='owner')
-          returning access_level`;
-        requireValue(Boolean(invite),400);
-        const key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-        const response=await fetch(authUrl+"/admin/users",{
-          method:"POST",
-          headers:{apikey:key,authorization:"Bearer "+key,"Content-Type":"application/json"},
-          body:JSON.stringify({email:name+staffDomain,password:body.password,email_confirm:true})
-        });
-        requireValue(response.ok,409);
-        const created=await response.json();
-        requireValue(Boolean(created.id),502);
-        await tx`insert into teamarena.access_list(user_id,access_level) values (${created.id},${invite.access_level})`;
+      // Do not hold a database connection across the Auth request. The
+      // auth.users trigger checks and consumes the invite in the insert transaction.
+      const [invite]=await db.begin(async tx=>tx`select encode(c.code_hash,'hex') as marker
+        from teamarena.setup_codes c where username=${name}
+        and code_hash=sha256(convert_to(${code}::text,'UTF8')) and expires_at>now()
+        and exists(select 1 from teamarena.access_list a where a.user_id=c.issued_by and a.access_level='owner')`);
+      requireValue(Boolean(invite),400);
+      const key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+      const response=await fetch(authUrl+"/admin/users",{
+        method:"POST",
+        headers:{apikey:key,authorization:"Bearer "+key,"Content-Type":"application/json"},
+        body:JSON.stringify({email:name+staffDomain,password:body.password,email_confirm:true,
+          app_metadata:{teamarena_activation:invite.marker}})
       });
+      requireValue(response.ok,409);
+      const created=await response.json();
+      requireValue(Boolean(created.id),502);
+      const [active]=await db.begin(async tx=>tx`select 1 from teamarena.access_list
+        where user_id=${created.id} and access_level in ('advisor','admin')`);
+      requireValue(Boolean(active),409);
       return respond({ok:true});
     }
     const uid=await verifiedUser(req);

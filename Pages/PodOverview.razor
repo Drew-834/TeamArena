@@ -38,7 +38,7 @@
                 </button>
                 }
                 <button @onclick="ToggleHistory" class="elden-btn">
-                    @(_showHistory ? "Hide History" : "View History") (@_snapshots.Count)
+                    @(_showHistory ? "Hide History" : "View History")
                 </button>
             </div>
         }
@@ -76,7 +76,7 @@
                                     <td>@snap.Id</td>
                                     <td>@snap.SnapshotDate.ToLocalTime().ToString("MMM dd, yyyy h:mm tt")</td>
                                     <td>@(snap.Label ?? "—")</td>
-                                    <td>@GetSnapshotMemberCount(snap)</td>
+                                    <td>@snap.MemberCount</td>
                                     <td class="text-center">
                                         <span class="text-xs" style="color: var(--er-gold-dim);">@(isExpanded ? "▼ Collapse" : "▶ Expand")</span>
                                     </td>
@@ -86,7 +86,7 @@
                                     <tr>
                                         <td colspan="5" class="p-0">
                                             <div class="p-4" style="background: var(--er-bg-primary); border: 1px solid var(--er-border);">
-                                                @{ var detail = ParseSnapshotData(snap); }
+                                        @{ var detail = _expandedRows; }
                                                 @if (detail != null && detail.Any())
                                                 {
                                                     <div class="overflow-x-auto">
@@ -128,6 +128,10 @@
                     </table>
                 </div>
             }
+                <div class="flex gap-2 mt-3">
+                    <button class="elden-btn" disabled="@(_offset == 0 || _loadingHistory)" @onclick="() => PageHistory(_offset - 10)">Newer</button>
+                    <button class="elden-btn" disabled="@(!_moreHistory || _loadingHistory)" @onclick="() => PageHistory(_offset + 10)">Older</button>
+                </div>
             else
             {
                 <p class="text-center font-body" style="color: var(--er-text-muted);">No snapshots yet.</p>
@@ -699,17 +703,33 @@
         return PodMetricCatalog.FormatMetricValue(value, metricKey);
     }
 
-    private async Task LoadSnapshots()
+    private int _offset, _historyVersion;
+    private bool _moreHistory, _loadingHistory;
+    private List<SnapshotRow>? _expandedRows;
+    private Task LoadSnapshots() => PageHistory(0);
+
+    private async Task PageHistory(int offset)
     {
+        int version = ++_historyVersion;
+        _loadingHistory = true;
+        _expandedSnapshotId = null;
+        _expandedRows = null;
         try
         {
-            _snapshots = await DataService.GetPodSnapshotsAsync(PodName);
+            var page = await DataService.GetPodSnapshotsAsync(PodName,offset);
+            if (version != _historyVersion) return;
+            _snapshots = page.Take(10).ToList();
+            _offset = offset;
+            _moreHistory = page.Count > 10;
         }
-        catch (Exception ex)
+        catch
         {
-            Console.WriteLine($"Error loading snapshots: {ex.Message}");
-            _snapshots = new();
+            if (version != _historyVersion) return;
+            _snapshots.Clear();
+            _backupSuccess = false;
+            _backupMessage = "Could not load history. Reload to try again.";
         }
+        finally { if (version == _historyVersion) _loadingHistory = false; }
     }
 
     private async Task BackupToDatabase()
@@ -768,19 +788,21 @@
         _showHistory = !_showHistory;
     }
 
-    private void ToggleSnapshotDetail(int snapshotId)
+    private async Task ToggleSnapshotDetail(int snapshotId)
     {
-        _expandedSnapshotId = _expandedSnapshotId == snapshotId ? null : snapshotId;
-    }
-
-    private int GetSnapshotMemberCount(GameScoreboard.Models.PodSnapshot snap)
-    {
+        var close = _expandedSnapshotId == snapshotId;
+        _expandedSnapshotId = null;
+        _expandedRows = null;
+        if (close || _loadingHistory) return;
+        int version = ++_historyVersion;
         try
         {
-            var data = JsonSerializer.Deserialize<List<JsonElement>>(snap.JsonData);
-            return data?.Count ?? 0;
+            var snapshot = await DataService.GetPodSnapshotByIdAsync(snapshotId);
+            if (version != _historyVersion || snapshot?.PodName != PodName) return;
+            _expandedRows = ParseSnapshotData(snapshot);
+            _expandedSnapshotId = snapshotId;
         }
-        catch { return 0; }
+        catch { _backupSuccess = false; _backupMessage = "Could not open this snapshot. Try again."; }
     }
 
     private record SnapshotRow(string Name, Dictionary<string, string> Metrics, string WeightedScore);

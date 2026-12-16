@@ -150,7 +150,8 @@
     private async Task LoadChampionDataCoreAsync()
     {
         // 1. Fetch the basic team member info (includes TotalExperience)
-        _teamMember = await DataService.GetTeamMemberByIdAsync(Id);
+            _allTeamMembers = await DataService.GetTeamMembersAsync();
+            _teamMember = _allTeamMembers.FirstOrDefault(m => m.Id == Id);
 
         if (_teamMember == null) return;
 
@@ -175,7 +176,6 @@
             _radarChartData = null;
         }
 
-        _allTeamMembers = await DataService.GetTeamMembersAsync();
         await CalculateTeamAveragesForLatestPeriod();
         ComputeTodayShiftGoals();
     }
@@ -268,14 +268,10 @@
         }
 
         _teamAverages = new Dictionary<string, double>();
-        var relevantMembers = _allTeamMembers.Where(m => m.Department == _teamMember.Department).ToList();
-        var memberIds = relevantMembers.Select(m => m.Id).ToList();
-
-        // Fetch all relevant records for the latest period for all members in the department
-        // Use Task.WhenAll for potentially better performance
-        var fetchTasks = memberIds.Select(id => DataService.GetMetricRecordsAsync(memberId: id, period: _latestPeriod)).ToList();
-        var results = await Task.WhenAll(fetchTasks);
-        var allLatestPeriodRecords = results.SelectMany(list => list).ToList(); // Flatten the results
+        var ids = _allTeamMembers.Where(m => m.Department == _teamMember.Department)
+            .Select(m => m.Id).ToHashSet();
+        var allLatestPeriodRecords = (await DataService.GetMetricRecordsAsync(period: _latestPeriod))
+            .Where(r => ids.Contains(r.TeamMemberId)).ToList();
 
         // Store fetched records for use in Min/Max calculations later
         _allLatestPeriodDeptRecords = allLatestPeriodRecords; 

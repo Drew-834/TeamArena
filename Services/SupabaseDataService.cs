@@ -11,7 +11,7 @@ public sealed class SupabaseDataService(ArenaSession session) : IDataService
         (await session.Query<List<TeamMember>>("members", new { id })).SingleOrDefault();
 
     private static object Profile(TeamMember m) => new {
-        m.Id, m.Name, m.Department, m.Role, m.AvatarUrl, m.TotalExperience, m.CompanyRank,
+        client = "v2", m.Id, m.Name, m.Department, m.Role, m.AvatarUrl, m.TotalExperience, m.CompanyRank,
         m.RphGoal, m.AppEffGoal, m.PmEffGoal, m.WarrantyAttachGoal, m.AccAttachGoal
     };
     public async Task AddTeamMemberAsync(TeamMember member) =>
@@ -20,15 +20,21 @@ public sealed class SupabaseDataService(ArenaSession session) : IDataService
     public Task DeleteTeamMemberAsync(int id) => throw new NotSupportedException("Roster deletion is disabled.");
     public Task<int> CleanupDuplicatesAsync() => Task.FromResult(0);
 
-    public Task SaveMetricRecordsForPeriodAsync(int memberId, string period, List<MetricRecord> records) =>
-        session.Query<bool>("save_metrics", new { id = memberId, period, records = records.Select(r => new { r.MetricKey, r.Value }) });
+    public Task<TrackerDraft> LoadTrackerAsync(string period) =>
+        session.Query<TrackerDraft>("tracker_draft", new { period });
+    public Task<TrackerReceipt> CommitTrackerAsync(TrackerDraft draft, string period, List<TrackerChange> changes) =>
+        session.Query<TrackerReceipt>("tracker_commit", draft.Request(period,changes));
+    public Task<List<ReviewChoice>> GetReviewPickerAsync() =>
+        session.Query<List<ReviewChoice>>("review_picker", new {});
+    public Task<List<MetricRecord>> GetReviewDetailAsync(int id, string period) =>
+        session.Query<List<MetricRecord>>("review_detail", new { id, period });
     public Task<List<MetricRecord>> GetMetricRecordsAsync(int? memberId = null, string? period = null) =>
         session.Query<List<MetricRecord>>("metrics", new { id = memberId, period });
 
     public Task SavePodSnapshotAsync(PodSnapshot snapshot) =>
         session.Query<bool>("save_snapshot", new {snapshot.PodName, snapshot.Label, snapshot.JsonData});
-    public Task<List<PodSnapshot>> GetPodSnapshotsAsync(string? podName = null) =>
-        session.Query<List<PodSnapshot>>("snapshots", new { podName });
+    public Task<List<PodSnapshot>> GetPodSnapshotsAsync(string podName, int offset = 0) =>
+        session.Query<List<PodSnapshot>>("snapshot_page", new { podName, offset });
     public async Task<PodSnapshot?> GetPodSnapshotByIdAsync(int id) =>
         (await session.Query<List<PodSnapshot>>("snapshots", new { id })).SingleOrDefault();
 }

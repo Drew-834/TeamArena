@@ -9,7 +9,7 @@ namespace GameScoreboard.Server.Controllers;
 /// Admin endpoint to seed the database with initial data.
 /// Protected by a simple admin key for now.
 /// </summary>
-[ApiController]
+[NonController]
 [Route("api/[controller]")]
 public class SeedController : ControllerBase
 {
@@ -26,8 +26,8 @@ public class SeedController : ControllerBase
     public async Task<IActionResult> SeedDatabase([FromHeader(Name = "X-Admin-Key")] string? adminKey)
     {
         // Simple admin key protection - set this in Azure App Service Configuration
-        var expectedKey = _configuration["AdminKey"] ?? "TeamArena2025!";
-        if (adminKey != expectedKey)
+        var expectedKey = _configuration["AdminKey"];
+        if (string.IsNullOrWhiteSpace(expectedKey) || adminKey != expectedKey)
         {
             return Unauthorized("Invalid admin key");
         }
@@ -49,8 +49,8 @@ public class SeedController : ControllerBase
     [HttpDelete("department/{departmentName}")]
     public async Task<IActionResult> DeleteDepartment(string departmentName, [FromHeader(Name = "X-Admin-Key")] string? adminKey)
     {
-        var expectedKey = _configuration["AdminKey"] ?? "TeamArena2025!";
-        if (adminKey != expectedKey)
+        var expectedKey = _configuration["AdminKey"];
+        if (string.IsNullOrWhiteSpace(expectedKey) || adminKey != expectedKey)
             return Unauthorized("Invalid admin key");
 
         var members = await _db.TeamMembers
@@ -81,8 +81,8 @@ public class SeedController : ControllerBase
     [HttpDelete]
     public async Task<IActionResult> ClearDatabase([FromHeader(Name = "X-Admin-Key")] string? adminKey)
     {
-        var expectedKey = _configuration["AdminKey"] ?? "TeamArena2025!";
-        if (adminKey != expectedKey)
+        var expectedKey = _configuration["AdminKey"];
+        if (string.IsNullOrWhiteSpace(expectedKey) || adminKey != expectedKey)
         {
             return Unauthorized("Invalid admin key");
         }

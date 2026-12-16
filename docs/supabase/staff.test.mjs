@@ -9,19 +9,23 @@ const uid = crypto.randomUUID(), sid = crypto.randomUUID()
 let handler
 try {
   await pg.exec(`create role anon; create role authenticated; create schema auth;
-    create table auth.users(id uuid primary key,email text unique,last_sign_in_at timestamptz);
+    create table auth.users(id uuid primary key,email text unique,last_sign_in_at timestamptz,raw_app_meta_data jsonb);
     create function auth.uid() returns uuid language sql stable as $$select current_setting('test.id')::uuid$$;
     grant usage on schema auth to authenticated;`)
-  for(const name of ['schema','access','approved-actions']) await pg.exec(readFileSync('docs/supabase/'+name+'.sql','utf8'))
-  await pg.query("insert into auth.users values ($1,'owner@example.invalid',now())",[uid])
+  for(const name of ['schema','access','approved-actions','staff-activation']) await pg.exec(readFileSync('docs/supabase/'+name+'.sql','utf8'))
+  await pg.query("insert into auth.users values ($1,'owner@example.invalid',now(),null)",[uid])
   await pg.query("insert into teamarena.access_list(user_id,access_level) values ($1,'owner')",[uid])
   const sql = tx => async (parts,...values) => (await tx.query(parts.reduce((q,x,i)=>q+'$'+i+x),values)).rows
   const db = {begin:fn=>pg.transaction(tx=>fn(sql(tx)))}
   const auth = async (url,req) => {
     if (url.endsWith('/admin/users')) {
-      const {email,email_confirm} = JSON.parse(req.body)
+      const {email,email_confirm,app_metadata} = JSON.parse(req.body)
       assert(email_confirm)
       assert.equal(email,'sample@staff.teamarena.invalid')
+      try {
+        await pg.query('insert into auth.users(id,email,raw_app_meta_data) values ($1,$2,$3::jsonb)',
+          [sid,email,JSON.stringify(app_metadata)])
+      } catch {return Response.json({}, {status:409})}
       return Response.json({id:sid})
     }
     const id = req.headers.authorization.slice(7)
@@ -46,8 +50,13 @@ try {
   await send(activate,'',400)
   activate.code=(await send(invite)).code
   assert.equal((await send({action:'list'})).length,2)
-  // Auth creates the identity separately from the application transaction.
-  await pg.query("insert into auth.users values ($1,'sample@staff.teamarena.invalid',null)",[sid])
+  // A failed role write must undo the identity and preserve the invite for a retry.
+  await pg.exec("create function public.fail_access() returns trigger language plpgsql as $$begin raise exception 'access fault'; end$$; create trigger fault before insert on teamarena.access_list for each row execute function public.fail_access()")
+  await send(activate,'',409)
+  assert.equal((await pg.query('select * from auth.users where id=$1',[sid])).rows.length,0)
+  assert.equal((await pg.query('select * from teamarena.setup_codes')).rows.length,1)
+  await pg.exec('drop trigger fault on teamarena.access_list')
+  await assert.rejects(pg.query("insert into auth.users(id,email,raw_app_meta_data) values($1,'sample@staff.teamarena.invalid',$2::jsonb)",[sid,JSON.stringify({teamarena_activation:'bad'})]))
   await send(activate,'')
   await send(activate,'',400)
   await send({action:'list'},sid,403)
