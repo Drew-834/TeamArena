@@ -1,3 +1,4 @@
+@inject ArenaSession Session
 @page "/"
 @inject NavigationManager NavigationManager
 @inject IJSRuntime JSRuntime
@@ -73,13 +74,15 @@
             </div>
         </div>
 
-        <!-- Hidden Weekly Tracker Card -->
+        @if (Session.IsAdmin)
+        {
         <div id="weekly-tracker-card" @onclick='() => Navigate("/weeklytracker")'
              @onmouseover="PlayHover"
-             class="hidden elden-card md:col-span-3 p-6 cursor-pointer text-center" style="border-color: var(--er-purple);">
+             class="elden-card md:col-span-3 p-6 cursor-pointer text-center" style="border-color: var(--er-purple);">
             <h2 class="font-heading text-xl mb-1" style="color: var(--er-purple);">Weekly Tracker</h2>
             <p class="font-body text-sm" style="color: var(--er-text-dim);">Input and update team metrics</p>
         </div>
+        }
     </div>
 </div>
 
@@ -87,7 +90,7 @@
     private async Task Navigate(string path)
     {
         try { await JSRuntime.InvokeVoidAsync("eldenAudio.playClick"); } catch { }
-        NavigationManager.NavigateTo(path);
+        NavigationManager.NavigateTo(path.TrimStart('/'));
     }
 
     private async Task PlayHover()

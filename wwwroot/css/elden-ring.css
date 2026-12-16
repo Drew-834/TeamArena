@@ -3173,3 +3173,12 @@ html, body {
     color: var(--er-green-bright);
     margin-bottom: 1rem;
 }
+/* Keep the owner tools usable on a phone. */
+.elden-shell-actions .elden-shell-nav-btn { min-width: auto; display: inline-flex; align-items: center; justify-content: center; }
+@media (max-width: 720px) {
+    .elden-shell-header-inner { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0.4rem; }
+    .elden-shell-titleblock { order: 3; width:100%; }
+    .elden-shell-header-inner .elden-shell-nav-btn { min-width:0; min-height:44px; padding:0.5rem; letter-spacing:0.05em; }
+    .elden-shell-actions { flex-wrap:wrap; gap:0.35rem; }
+    input.elden-input, select.elden-input { font-size:16px; }
+}

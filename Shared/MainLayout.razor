@@ -1,3 +1,4 @@
+@inject ArenaSession Session
 @inherits LayoutComponentBase
 @implements IDisposable
 @inject IJSRuntime JSRuntime
@@ -14,24 +15,9 @@
     <canvas id="elden-particles-canvas"></canvas>
     <div class="elden-vignette @(_isRouteTransitionActive ? "is-active" : "")"></div>
 
-    @if (!_isAuthenticated)
+    @if (_ready && !_isAuthenticated)
     {
-        <div id="password-modal" class="elden-modal-backdrop @(_showPasswordModal ? "" : "hidden")">
-            <div class="elden-modal">
-                <h2 class="elden-modal-title">Sealed Passage</h2>
-                <div class="elden-divider-ornate mb-4"></div>
-                <div class="mb-4">
-                    <input type="password" @bind="PasswordInputValue" @bind:event="oninput" @onkeydown="HandlePasswordKeydown"
-                           class="elden-input w-full"
-                           placeholder="Password" />
-                </div>
-                @if (!string.IsNullOrEmpty(_passwordError))
-                {
-                    <p class="text-sm mb-4" style="color: var(--er-red-bright);">@_passwordError</p>
-                }
-                <button @onclick="CheckPassword" class="elden-btn elden-btn-primary w-full text-center">Authenticate</button>
-            </div>
-        </div>
+        <ArenaLogin OnReady="OpenArena" />
     }
 
     @if (_isAuthenticated)
@@ -47,6 +33,11 @@
                     <div class="elden-shell-subtitle">@_currentRouteDescriptor</div>
                 </div>
                 <div class="elden-shell-actions">
+                    @if (Session.IsOwner)
+                    {
+                        <a class="elden-shell-nav-btn" href="access">Users</a>
+                    }
+                    <button class="elden-shell-nav-btn" @onclick="SignOut">Sign out</button>
                     <button class="elden-shell-icon-btn" @onclick="ToggleSearch" title="Search Champions">
                         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                     </button>
@@ -58,9 +49,9 @@
         </header>
     }
 
-    <main class="relative z-10 @(_showTermsModal || _showPasswordModal ? "filter blur-sm pointer-events-none" : "") transition-all duration-300">
+    <main class="relative z-10 @(_showTermsModal || !_isAuthenticated ? "filter blur-sm pointer-events-none" : "") transition-all duration-300">
         <div class="elden-route-stage @(_isAuthenticated ? "is-authenticated" : "") @(_isRouteTransitionActive ? "is-transitioning" : "")" @key="_routeKey">
-            @Body
+            @if (_isAuthenticated) { @Body }
         </div>
     </main>
 
@@ -106,22 +97,23 @@
 </div>
 
 @code {
-    // Auth state
-    private bool _isAuthenticated = false;
-    private bool _showPasswordModal = false;
-    private string _passwordInput = string.Empty;
-    private string _passwordError = string.Empty;
-    // Public Sealed Passage gate for index/home routes.
-    // IMPORTANT: Keep this as 1411Advisor for general access.
-    // Admin tracker pages must use Admin321 with separate session keys.
-    private const string PublicGatePassword = "1411Advisor";
-    private const string PublicAuthSessionKey = "publicGateAuthenticated";
-    private const string PublicAuthTimeSessionKey = "publicGateAuthTime";
-    private const long AuthTimeoutMs = 30 * 60 * 1000; // 30 minutes
+    private bool _ready;
+    private bool _isAuthenticated => Session.Approved;
+    private void Revoke()
+    {
+        _showTermsModal = _showSearch = _membersLoaded = false;
+        _allMembers.Clear();
+        AppState.InvalidateCache();
+        _ = InvokeAsync(StateHasChanged);
+    }
+    private async Task SignOut()
+    {
+        try { await Session.Logout(); }
+        finally { NavigationManager.NavigateTo(NavigationManager.BaseUri, forceLoad:true); }
+    }
 
     // Existing state
     private bool _showTermsModal = false;
-    private bool _termsChecked = false;
     private bool _audioInitialized = false;
     private bool _isMuted = false;
     private bool _isRouteTransitionActive = false;
@@ -133,7 +125,7 @@
 
     protected override void OnInitialized()
     {
-        AppState.StartPreload(DataService);
+        Session.Revoked += Revoke;
         UpdateRouteChrome(NavigationManager.Uri);
         NavigationManager.LocationChanged += HandleLocationChanged;
     }
@@ -143,12 +135,6 @@
     private List<TeamMember> _allMembers = new();
     private bool _membersLoaded = false;
     private ElementReference _searchInputRef;
-
-    private string PasswordInputValue
-    {
-        get => _passwordInput;
-        set { _passwordInput = value; if (!string.IsNullOrEmpty(_passwordError)) _passwordError = string.Empty; }
-    }
 
     private List<TeamMember> _searchResults =>
         string.IsNullOrWhiteSpace(_searchQuery)
@@ -196,7 +182,7 @@
     {
         _showSearch = false;
         _searchQuery = string.Empty;
-        NavigationManager.NavigateTo($"/character/{id}");
+        NavigationManager.NavigateTo($"character/{id}");
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -205,76 +191,23 @@
         {
             await JSRuntime.InvokeVoidAsync("eldenParticles.init", "elden-particles-canvas");
 
-            // Check auth first
-            if (!_isAuthenticated)
+            try
             {
-                try
-                {
-                    // Remembered on this device (no expiry; explicit clear only via site data).
-                    var remembered = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", PublicAuthSessionKey);
-                    if (remembered == "true")
-                    {
-                        _isAuthenticated = true;
-                        _showPasswordModal = false;
-                    }
-                    else
-                    {
-                        // Short-lived session in sessionStorage
-                        var authTime = await JSRuntime.InvokeAsync<string?>("sessionStorage.getItem", PublicAuthTimeSessionKey);
-                        if (!string.IsNullOrEmpty(authTime) && long.TryParse(authTime, out long timestamp))
-                        {
-                            var elapsed = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - timestamp;
-                            if (elapsed > AuthTimeoutMs)
-                            {
-                                await JSRuntime.InvokeVoidAsync("sessionStorage.removeItem", PublicAuthSessionKey);
-                                await JSRuntime.InvokeVoidAsync("sessionStorage.removeItem", PublicAuthTimeSessionKey);
-                            }
-                        }
-
-                        var isAuth = await JSRuntime.InvokeAsync<string?>("sessionStorage.getItem", PublicAuthSessionKey);
-                        if (isAuth == "true")
-                        {
-                            _isAuthenticated = true;
-                            _showPasswordModal = false;
-                        }
-                        else
-                        {
-                            _showPasswordModal = true;
-                        }
-                    }
-                }
-                catch
-                {
-                    _showPasswordModal = true;
-                }
-                StateHasChanged();
-                return;
+                await Session.Restore();
+                if (Session.Approved) await OpenArena();
             }
-
-            // If authenticated but terms not checked, show terms
-            if (!_termsChecked)
-            {
-                _termsChecked = true;
-                try
-                {
-                    var accepted = await JSRuntime.InvokeAsync<string>("sessionStorage.getItem", "termsAccepted");
-                    if (accepted != "true")
-                    {
-                        _showTermsModal = true;
-                        StateHasChanged();
-                    }
-                    else
-                    {
-                        await InitAudio();
-                    }
-                }
-                catch
-                {
-                    _showTermsModal = true;
-                    StateHasChanged();
-                }
-            }
+            catch { Revoke(); }
+            _ready = true;
+            StateHasChanged();
         }
+    }
+
+    private async Task OpenArena()
+    {
+        AppState.StartPreload(DataService);
+        _showTermsModal = await JSRuntime.InvokeAsync<string?>("sessionStorage.getItem", "termsAccepted") != "true";
+        if (!_showTermsModal) await InitAudio();
+        StateHasChanged();
     }
 
     private async Task InitAudio()
@@ -299,39 +232,6 @@
         }
         catch { }
         StateHasChanged();
-    }
-
-    private async Task CheckPassword()
-    {
-        if (_passwordInput == PublicGatePassword)
-        {
-            _passwordError = string.Empty;
-            _isAuthenticated = true;
-            _showPasswordModal = false;
-            _showTermsModal = true; // Show terms after successful auth
-            try
-            {
-                var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString();
-                await JSRuntime.InvokeVoidAsync("sessionStorage.setItem", PublicAuthSessionKey, "true");
-                await JSRuntime.InvokeVoidAsync("sessionStorage.setItem", PublicAuthTimeSessionKey, now);
-                await JSRuntime.InvokeVoidAsync("localStorage.setItem", PublicAuthSessionKey, "true");
-            }
-            catch { }
-        }
-        else
-        {
-            _passwordError = "Incorrect password.";
-            _passwordInput = string.Empty;
-        }
-        await InvokeAsync(StateHasChanged);
-    }
-
-    private async Task HandlePasswordKeydown(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter")
-        {
-            await CheckPassword();
-        }
     }
 
     private async Task ToggleMute()
@@ -447,11 +347,12 @@
 
     private void NavigateViaShell()
     {
-        NavigationManager.NavigateTo(_contextNavTarget);
+        NavigationManager.NavigateTo(_contextNavTarget.TrimStart('/'));
     }
 
     public void Dispose()
     {
+        Session.Revoked -= Revoke;
         NavigationManager.LocationChanged -= HandleLocationChanged;
     }
 }

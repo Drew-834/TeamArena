@@ -1,0 +1,62 @@
+@inject NavigationManager Nav
+@inject ArenaSession Session
+<div class="elden-modal-backdrop" style="overflow-y:auto;padding:1rem">
+  <form class="elden-modal" @onsubmit="Submit" @onsubmit:preventDefault style="max-height:95dvh;overflow:auto">
+    <p class="elden-dashboard-eyebrow text-center">Team Arena</p>
+    <h1 class="elden-modal-title">@(mode == "login" ? "Sealed Passage" : mode == "staff" ? "Activate account" : "Verify owner email")</h1>
+    <div class="elden-divider-ornate mb-4"></div>
+    <label class="block mb-3">@(mode == "owner" ? "Owner email" : mode == "staff" ? "Assigned username" : "Username or email")
+      <input class="elden-input w-full" required autocomplete="username" autocapitalize="none" @bind="user" />
+    </label>
+    @if (mode == "staff")
+    {
+        <label class="block mb-3">One-time setup code<input required class="elden-input w-full" autocomplete="one-time-code" @bind="code" /></label>
+    }
+    <label class="block mb-3">@(mode=="login" ? "Password" : "New password (12+ characters)")
+      <input type="password" class="elden-input w-full" autocomplete="@(mode=="login"?"current-password":"new-password")" required minlength="@(mode=="login"?1:12)" @bind="password" />
+    </label>
+    @if (mode!="owner")
+    {
+        <label class="block mb-4"><input type="checkbox" @bind="remember" /> Keep me signed in on this device</label>
+    }
+    @if (message.Length>0) { <p role="status" class="mb-3">@message</p> }
+    <button disabled="@busy" class="elden-btn elden-btn-primary w-full" type="submit">@(busy ? "Please wait…" : mode=="staff" ? "Activate and sign in" : mode=="owner" ? "Send verification" : "Sign in")</button>
+    @if (mode=="login")
+    {
+      <button type="button" disabled="@busy" class="elden-btn w-full mt-3" @onclick='() => SetMode("staff")'>Use a setup code</button>
+      @if (new Uri(Nav.BaseUri).IsLoopback)
+      {
+        <button type="button" disabled="@busy" class="w-full mt-4 text-sm" @onclick='() => SetMode("owner")'>First-time owner setup</button>
+      }
+    }
+    else { <button type="button" class="elden-btn mt-3 w-full" @onclick='() => SetMode("login")'>Back to sign in</button> }
+  </form>
+</div>
+@code {
+    [Parameter] public EventCallback OnReady {get;set;}
+    string mode="login",user="",password="",code="",message="";
+    bool busy,remember;
+    void SetMode(string next) {mode=next; code=password=message="";}
+    async Task Submit()
+    {
+        if (busy) return;
+        busy=true;
+        try
+        {
+            message="";
+            if (mode=="owner")
+            {
+                await Session.Register(user,password);
+                SetMode("login");
+                message="Follow the verification link in your email, then return here. Only an approved owner can manage accounts.";
+                return;
+            }
+            if (mode=="staff") await Session.Activate(user,password,code);
+            await Session.Login(user,password,remember);
+            await OnReady.InvokeAsync();
+        }
+        catch(InvalidOperationException ex) {message=ex.Message;}
+        catch {message="Could not connect to TeamArena. Please try again.";}
+        finally {busy=false;password="";}
+    }
+}

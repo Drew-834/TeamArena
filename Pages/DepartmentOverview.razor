@@ -464,7 +464,7 @@
     // Method to handle navigation back home
     private void NavigateToMember(int memberId)
     {
-        NavigationManager.NavigateTo($"/character/{memberId}");
+        NavigationManager.NavigateTo($"character/{memberId}");
     }
 
     // Helper to determine status color based on average vs goal
@@ -485,4 +485,4 @@
         AppState.OnMetricsUpdatedAsync -= HandleMetricsUpdated;
         GC.SuppressFinalize(this);
     }
-} 
+}

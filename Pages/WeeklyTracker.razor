@@ -1,3 +1,4 @@
+@inject ArenaSession Session
 @page "/weeklytracker"
 @namespace GameScoreboard.Pages
 @using GameScoreboard.Models
@@ -15,30 +16,9 @@
 <!-- Remove both EPPlus and ClosedXML - they won't work well in Blazor WASM -->
 <div class="min-h-screen p-6 md:p-8" style="background-color: var(--er-bg-primary); color: var(--er-text);">
 
-    @if (!_isAuthenticated)
+    @if (!Session.IsAdmin)
     {
-        <div id="password-modal" class="elden-modal-backdrop @(_showPasswordModal ? "" : "hidden")">
-            <div class="elden-modal">
-                <h2 class="elden-modal-title">Sealed Passage</h2>
-                <div class="elden-divider-ornate mb-4"></div>
-                <div class="mb-4">
-                    <label for="password-input" class="block text-sm font-body mb-1" style="color: var(--er-text-dim);">Admin Password:</label>
-                    <input type="password" id="password-input"
-                           @bind="PasswordInputValue"
-                           @bind:event="oninput"
-                           @onkeydown="HandlePasswordInputKeydown"
-                           class="elden-input w-full"
-                           placeholder="Password" />
-                </div>
-                @if (!string.IsNullOrEmpty(_passwordError))
-                {
-                    <p class="text-sm mb-4" style="color: var(--er-red-bright);">@_passwordError</p>
-                }
-                <button @onclick="CheckPassword" class="elden-btn elden-btn-primary w-full text-center">
-                    Authenticate
-                </button>
-            </div>
-        </div>
+        <div class="elden-panel p-6 text-center">Administrator access required. <a href="./" class="elden-btn">Home</a></div>
     }
     else
     {
@@ -191,16 +171,6 @@
 </div>
 
 @code {
-    private bool _isAuthenticated = false;
-    private bool _showPasswordModal = false;
-    private string _enteredPassword = string.Empty;
-    private string _passwordInput = string.Empty;
-    private string _passwordError = string.Empty;
-    // Admin Sealed Passage gate for tracker data entry.
-    // IMPORTANT: Keep this as Admin321 for admin-only input routes.
-    // Do not replace with the public/index password (1411Advisor).
-    private const string AdminGatePassword = "Admin321";
-    private const string AdminAuthSessionKey = "adminGateAuthenticated";
     private bool _isSaving = false; // For loading state on save button
     private string? _saveError = null;
     private string? _uploadStatusMessage = null;
@@ -208,9 +178,6 @@
     private string _pastedData = string.Empty;
     private string? _saveSuccessMessage = null; // Add field for success message
     
-    // BUG B03: Hardcoded password is visible in client-side code - security risk!
-    // TODO: Replace with proper authentication (OAuth, API-based auth, etc.)
-
     private List<string> _departments = new List<string>();
     private List<string> _periods = new List<string>();
     private string? _selectedDepartment;
@@ -245,20 +212,6 @@
         { "Basket", "Basket RPT" },        
         { "PMAttach", "PM Attach" } 
     };
-
-    // Property for binding, clears error on input
-    private string PasswordInputValue
-    {
-        get => _passwordInput;
-        set
-        {
-            _passwordInput = value;
-            if (!string.IsNullOrEmpty(_passwordError))
-            {
-                _passwordError = string.Empty;
-            }
-        }
-    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -295,33 +248,6 @@
         
         // Force UI update after data load
         await InvokeAsync(StateHasChanged);
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender)
-        {
-            // Check if manager is already authenticated in this session
-            try
-            {
-                var isManagerAuth = await JSRuntime.InvokeAsync<string?>("sessionStorage.getItem", AdminAuthSessionKey);
-                if (isManagerAuth == "true")
-                {
-                    _isAuthenticated = true;
-                    _showPasswordModal = false;
-                    await InvokeAsync(StateHasChanged);
-                    return;
-                }
-            }
-            catch { /* sessionStorage not available */ }
-
-            if (!_isAuthenticated)
-            {
-                await Task.Delay(50);
-                _showPasswordModal = true;
-                await InvokeAsync(StateHasChanged);
-            }
-        }
     }
 
     private List<string> GenerateBiweeklyPeriods(int monthsToGoBack)
@@ -455,50 +381,14 @@
         }
     }
 
-    // Password Check Logic
-    private async Task CheckPassword()
-    {
-        _enteredPassword = _passwordInput; // Update the actual variable *before* checking
-
-        if (_enteredPassword == AdminGatePassword)
-        {
-            _passwordError = string.Empty;
-            _isAuthenticated = true;
-            _showPasswordModal = false;
-            
-            // Store manager auth in session (persists until browser tab is closed)
-            try
-            {
-                await JSRuntime.InvokeVoidAsync("sessionStorage.setItem", AdminAuthSessionKey, "true");
-            }
-            catch { /* sessionStorage not available */ }
-        }
-        else
-        {
-            _passwordError = "Incorrect password.";
-            _passwordInput = string.Empty; // Clear the input field visually on error
-        }
-        // Always trigger a UI update after checking
-        await InvokeAsync(StateHasChanged);
-    }
-
-    // Handle Enter key specifically
-    private async Task HandlePasswordInputKeydown(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter")
-        {
-            await CheckPassword(); 
-        }
-    }
-
     private void NavigateBack()
     {
-        NavigationManager.NavigateTo("/");
+        NavigationManager.NavigateTo("./");
     }
 
     private void NavigateToArchive()
     {
-        NavigationManager.NavigateTo("/archived-trackers");
+        NavigationManager.NavigateTo("archived-trackers");
     }
 
     private async Task SaveMetrics()

@@ -27,7 +27,7 @@ jobs:
           dotnet-version: '8.0.x'
 
       - name: Publish Blazor WASM
-        run: dotnet publish GameScoreboard.csproj -c Release -o published
+        run: dotnet publish GameScoreboard.csproj -c Release -p:PublishTrimmed=false -o published
 
       - name: Verify publish output
         run: |

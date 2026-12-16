@@ -9,6 +9,7 @@
 
   <!-- Exclude server project files and duplicate subfolder from client build -->
   <ItemGroup>
+    <Compile Remove="Services\MockDataService.cs;Services\HttpDataService.cs" />
     <Compile Remove="GameScoreboard.Server\**\*.cs" />
     <Content Remove="GameScoreboard.Server\**\*.*" />
     <None Remove="GameScoreboard.Server\**\*.*" />

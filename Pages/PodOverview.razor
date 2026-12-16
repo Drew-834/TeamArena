@@ -1,3 +1,4 @@
+@inject ArenaSession Session
 @page "/pods/{*PodName}"
 @using GameScoreboard.Models
 @using GameScoreboard.Services
@@ -30,9 +31,12 @@
         @if (_showPodActions)
         {
             <div class="flex flex-wrap justify-center items-center gap-4">
+                @if (Session.IsAdmin)
+                {
                 <button @onclick="BackupToDatabase" disabled="@_isSaving" class="elden-btn">
                     @(_isSaving ? "Saving..." : "Backup to Database")
                 </button>
+                }
                 <button @onclick="ToggleHistory" class="elden-btn">
                     @(_showHistory ? "Hide History" : "View History") (@_snapshots.Count)
                 </button>
@@ -810,10 +814,10 @@
     private void SwitchToPod(string podName)
     {
         if (!podName.Equals(PodName, StringComparison.OrdinalIgnoreCase))
-            NavigationManager.NavigateTo($"/pods/{podName}");
+            NavigationManager.NavigateTo($"pods/{podName}");
     }
 
-    private void NavigateToMember(int memberId) => NavigationManager.NavigateTo($"/character/{memberId}");
+    private void NavigateToMember(int memberId) => NavigationManager.NavigateTo($"character/{memberId}");
 
     public void Dispose()
     {

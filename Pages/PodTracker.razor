@@ -1,3 +1,4 @@
+@inject ArenaSession Session
 @page "/podtracker"
 @namespace GameScoreboard.Pages
 @using GameScoreboard.Models
@@ -12,24 +13,9 @@
 
 <div class="min-h-screen p-6 md:p-8" style="color: var(--er-text);">
 
-    @if (!_isAuthenticated)
+    @if (!Session.IsAdmin)
     {
-        <div id="password-modal" class="elden-modal-backdrop @(_showPasswordModal ? "" : "hidden")">
-            <div class="elden-modal">
-                <h2 class="elden-modal-title">Sealed Passage</h2>
-                <div class="elden-divider-ornate mb-4"></div>
-                <div class="mb-4">
-                    <input type="password" @bind="PasswordInputValue" @bind:event="oninput" @onkeydown="HandlePasswordKeydown"
-                           class="elden-input w-full"
-                           placeholder="Password" />
-                </div>
-                @if (!string.IsNullOrEmpty(_passwordError))
-                {
-                    <p class="text-sm mb-4" style="color: var(--er-red-bright);">@_passwordError</p>
-                }
-                <button @onclick="CheckPassword" class="elden-btn elden-btn-primary w-full text-center">Authenticate</button>
-            </div>
-        </div>
+        <div class="elden-panel p-6 text-center">Administrator access required. <a href="./" class="elden-btn">Home</a></div>
     }
     else
     {
@@ -43,7 +29,7 @@
                             @GetPrimaryPressureCaption()
                         </p>
                         <div class="mt-3">
-                            <a href="/performance-review" class="elden-btn elden-btn-primary text-sm">Monthly Review</a>
+                            <a href="performance-review" class="elden-btn elden-btn-primary text-sm">Monthly Review</a>
                         </div>
                     </div>
                     <div class="tracker-command-pills" role="list">
@@ -495,19 +481,6 @@
 </div>
 
 @code {
-    // ── Auth state ──
-    private bool _isAuthenticated = false;
-    private bool _showPasswordModal = false;
-    private string _passwordInput = string.Empty;
-    private string _passwordError = string.Empty;
-    // Admin Sealed Passage gate for pod tracker data entry.
-    // IMPORTANT: Keep this as Admin321 for admin-only access.
-    // Do not replace with the public/index password (1411Advisor).
-    private const string AdminGatePassword = "Admin321";
-    private const string AdminAuthSessionKey = "adminGateAuthenticated";
-    private const string AdminAuthTimeSessionKey = "adminGateAuthTime";
-    private const long AuthTimeoutMs = 30 * 60 * 1000; // 30 minutes
-
     // ── Page state ──
     private bool _isSaving = false;
     private bool _isParsing = false;
@@ -609,12 +582,6 @@
     }
 
     // ── Lifecycle ──
-    private string PasswordInputValue
-    {
-        get => _passwordInput;
-        set { _passwordInput = value; if (!string.IsNullOrEmpty(_passwordError)) _passwordError = string.Empty; }
-    }
-
     protected override async Task OnInitializedAsync()
     {
         try
@@ -649,39 +616,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
-        {
-            try
-            {
-                // Check session timeout for admin tracker authentication.
-                var authTime = await JSRuntime.InvokeAsync<string?>("sessionStorage.getItem", AdminAuthTimeSessionKey);
-                if (!string.IsNullOrEmpty(authTime) && long.TryParse(authTime, out long timestamp))
-                {
-                    var elapsed = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - timestamp;
-                    if (elapsed > AuthTimeoutMs)
-                    {
-                        await JSRuntime.InvokeVoidAsync("sessionStorage.removeItem", AdminAuthSessionKey);
-                        await JSRuntime.InvokeVoidAsync("sessionStorage.removeItem", AdminAuthTimeSessionKey);
-                        _isAuthenticated = false;
-                        _showPasswordModal = true;
-                        await InvokeAsync(StateHasChanged);
-                        return;
-                    }
-                }
-
-                var isAuth = await JSRuntime.InvokeAsync<string?>("sessionStorage.getItem", AdminAuthSessionKey);
-                if (isAuth == "true") { _isAuthenticated = true; _showPasswordModal = false; await InvokeAsync(StateHasChanged); return; }
-            }
-            catch { }
-            if (!_isAuthenticated)
-            {
-                await Task.Delay(50);
-                _showPasswordModal = true;
-                await InvokeAsync(StateHasChanged);
-            }
-        }
-
-        if (_isAuthenticated && !_focusCarouselInitialized && GetOrderedFocusLanes().Any())
+        if (Session.IsAdmin && !_focusCarouselInitialized && GetOrderedFocusLanes().Any())
         {
             try
             {
@@ -1878,26 +1813,6 @@
         return TrackerValueSanitizer.ParseNullableDouble(raw);
     }
 
-    // ── Auth ──
-    private async Task CheckPassword()
-    {
-        if (_passwordInput == AdminGatePassword)
-        {
-            _passwordError = string.Empty; _isAuthenticated = true; _showPasswordModal = false;
-            try {
-                await JSRuntime.InvokeVoidAsync("sessionStorage.setItem", AdminAuthSessionKey, "true");
-                await JSRuntime.InvokeVoidAsync("sessionStorage.setItem", AdminAuthTimeSessionKey, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString());
-            } catch { }
-        }
-        else
-        {
-            _passwordError = "Incorrect password."; _passwordInput = string.Empty;
-        }
-        await InvokeAsync(StateHasChanged);
-    }
-
-    private async Task HandlePasswordKeydown(KeyboardEventArgs e) { if (e.Key == "Enter") await CheckPassword(); }
-
     // ── Save: current pod ──
     private async Task SaveMetrics()
     {
@@ -2031,16 +1946,7 @@
                 Console.WriteLine($"[PodTracker] Auto-backup error: {ex.Message}");
             }
 
-            // Clean up stale duplicate records from the DB so all views show accurate data
-            int removedDuplicates = await DataService.CleanupDuplicatesAsync();
-            if (removedDuplicates > 0)
-            {
-                _parseLog.Add($"Cleaned up {removedDuplicates} duplicate member record(s) from database.");
-                AppState.InvalidateCache();
-            }
-
             _saveSuccessMessage = $"Saved {savedMembers} members across {savedPods} teams! Auto-backed up {backupCount} teams.";
-            if (removedDuplicates > 0) _saveSuccessMessage += $" Removed {removedDuplicates} stale duplicates.";
             if (errors.Any())
                 _saveError = $"Errors in: {string.Join("; ", errors)}";
         }

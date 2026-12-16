@@ -1,3 +1,4 @@
+@inject ArenaSession Session
 @page "/performance-review"
 @page "/performance-review/{MemberId:int}"
 @namespace GameScoreboard.Pages
@@ -16,30 +17,9 @@
      @onclick="HandleAdvanceClick"
      @onkeydown="HandleKeydown">
 
-    @if (!_isAuthenticated)
+    @if (!Session.IsAdmin)
     {
-        <div class="elden-modal-backdrop @(_showPasswordModal ? "" : "hidden")">
-            <div class="elden-modal" @onclick:stopPropagation="true">
-                <h2 class="elden-modal-title">Sealed Passage</h2>
-                <div class="elden-divider-ornate mb-4"></div>
-                <div class="mb-4">
-                    <label for="review-password-input" class="block text-sm font-body mb-1" style="color: var(--er-text-dim);">Admin Password:</label>
-                    <input type="password" id="review-password-input"
-                           @bind="_passwordInput"
-                           @bind:event="oninput"
-                           @onkeydown="HandlePasswordInputKeydown"
-                           class="elden-input w-full"
-                           placeholder="Password" />
-                </div>
-                @if (!string.IsNullOrEmpty(_passwordError))
-                {
-                    <p class="text-sm mb-4" style="color: var(--er-red-bright);">@_passwordError</p>
-                }
-                <button type="button" @onclick="CheckPassword" class="elden-btn elden-btn-primary w-full text-center">
-                    Authenticate
-                </button>
-            </div>
-        </div>
+        <div class="elden-panel p-6 text-center">Administrator access required. <a href="./" class="elden-btn">Home</a></div>
     }
     else if (_phase == PerformanceReviewPhase.Loading)
     {
@@ -180,16 +160,9 @@
     [Parameter]
     public int MemberId { get; set; }
 
-    private const string AdminGatePassword = "Admin321";
-    private const string AdminAuthSessionKey = "adminGateAuthenticated";
     private const int MinRevealMs = 1800;
     private const int RevealExitFadeMs = 1000;
     private const int SlideRevealDelayMs = 400;
-
-    private bool _isAuthenticated;
-    private bool _showPasswordModal;
-    private string _passwordInput = "";
-    private string _passwordError = "";
 
     private PerformanceReviewPhase _phase = PerformanceReviewPhase.Picker;
     private PerformanceReviewResult? _review;
@@ -229,19 +202,7 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-
-        try
-        {
-            var isAuth = await JSRuntime.InvokeAsync<string?>("sessionStorage.getItem", AdminAuthSessionKey);
-            _isAuthenticated = isAuth == "true";
-            _showPasswordModal = !_isAuthenticated;
-        }
-        catch
-        {
-            _showPasswordModal = true;
-        }
-
-        if (_isAuthenticated)
+        if (Session.IsAdmin)
         {
             await LoadPickerAsync();
             if (MemberId > 0 && _phase == PerformanceReviewPhase.Picker)
@@ -287,38 +248,6 @@
         }
     }
 
-    private async Task CheckPassword()
-    {
-        if (_passwordInput == AdminGatePassword)
-        {
-            try
-            {
-                await JSRuntime.InvokeVoidAsync("sessionStorage.setItem", AdminAuthSessionKey, "true");
-            }
-            catch { }
-
-            _isAuthenticated = true;
-            _showPasswordModal = false;
-            _passwordError = "";
-            await LoadPickerAsync();
-
-            if (MemberId > 0)
-                await StartReview(MemberId);
-
-            StateHasChanged();
-        }
-        else
-        {
-            _passwordError = "Incorrect password.";
-        }
-    }
-
-    private async Task HandlePasswordInputKeydown(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter")
-            await CheckPassword();
-    }
-
     private async Task StartReview(int memberId)
     {
         if (_reviewStarting) return;
@@ -328,7 +257,7 @@
         _revealExiting = false;
         _slideIndex = 0;
         _soundPlayedForCurrentSlide = false;
-        NavigationManager.NavigateTo($"/performance-review/{memberId}", replace: true);
+        NavigationManager.NavigateTo($"performance-review/{memberId}", replace: true);
         StateHasChanged();
 
         var loadStart = DateTime.UtcNow;
@@ -511,14 +440,14 @@
         _review = null;
         _slideIndex = 0;
         _reviewStarting = false;
-        NavigationManager.NavigateTo("/performance-review", replace: true);
+        NavigationManager.NavigateTo("performance-review", replace: true);
     }
 
     private void ViewDossier()
     {
         if (_review != null)
-            NavigationManager.NavigateTo($"/character/{_review.Member.Id}");
+            NavigationManager.NavigateTo($"character/{_review.Member.Id}");
     }
 
-    private void NavigateToPodTracker() => NavigationManager.NavigateTo("/podtracker");
+    private void NavigateToPodTracker() => NavigationManager.NavigateTo("podtracker");
 }

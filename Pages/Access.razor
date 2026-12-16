@@ -1,0 +1,116 @@
+@page "/access"
+@inject ArenaSession Session
+@using System.Net.Http.Json
+
+<PageTitle>Team access</PageTitle>
+<main class="max-w-2xl mx-auto p-4 space-y-5">
+    <h1 class="text-3xl title-glow text-center">Team access</h1>
+    @if (!Session.IsOwner)
+    {
+        <p class="text-center">Only the TeamArena owner can manage access.</p>
+    }
+    else
+    {
+        <form class="elden-panel p-5 space-y-3" @onsubmit="Invite" @onsubmit:preventDefault>
+            <h2 class="font-heading text-xl">Add a teammate</h2>
+            <p>Give one person a username and a setup code. They choose their own password.</p>
+            <label class="block">Username
+                <input class="elden-input w-full" @bind="name" required minlength="3" maxlength="32" autocomplete="off" autocapitalize="none" placeholder="e.g. alex_27" />
+            </label>
+            <p class="text-sm">Use 3–32 letters, numbers, underscores or hyphens. Start with a letter or number.</p>
+            <label class="block">Access
+                <select class="elden-input w-full" @bind="role">
+                    <option value="advisor">Advisor · view team results</option>
+                    <option value="admin">Admin · edit members and metrics</option>
+                </select>
+            </label>
+            <button type="submit" disabled="@busy" class="elden-btn elden-btn-primary w-full">Create setup code</button>
+        </form>
+        @if (code.Length>0)
+        {
+            <div class="elden-panel p-5 space-y-2" role="status">
+                <h2 class="text-lg font-heading">Setup for @issued</h2>
+                <p class="break-all select-all font-mono text-lg" style="color:var(--er-gold-bright)">@(code)</p>
+                <p>Share privately. This code works once within 24 hours. It replaces any earlier code for this username.</p>
+                <button class="elden-btn" @onclick='() => code=""'>Hide code</button>
+            </div>
+        }
+        @if (error.Length>0) { <div class="elden-panel p-4" role="alert">@error</div> }
+        <div class="flex justify-between items-center">
+            <h2 class="font-heading text-xl">Accounts (@users.Count)</h2>
+            <button class="elden-btn" disabled="@busy" @onclick="Refresh">Refresh</button>
+        </div>
+        <input class="elden-input w-full" type="search" placeholder="Find a teammate" @bind="search" @bind:event="oninput" aria-label="Search by username" />
+        @foreach (var u in users.Where(x=>x.Name.Contains(search,StringComparison.OrdinalIgnoreCase)))
+        {
+            <article class="elden-panel p-4 space-y-2" @key="u.Name">
+                <h3 class="text-xl break-all">@u.Name</h3>
+                <p class="capitalize" style="color:var(--er-gold-bright)">@u.Role</p>
+                @if (u.Expires is DateTimeOffset until)
+                {
+                    <p>Pending · expires @until.ToLocalTime().ToString("g")</p>
+                    <button disabled="@busy" class="elden-btn" @onclick='() => Revoke(u)'>Revoke code</button>
+                }
+                else
+                {
+                    <p>Last sign-in · @(u.LastLogin?.ToLocalTime().ToString("g") ?? "Never")</p>
+                    @if (u.Role!="owner")
+                    {
+                        @if (target==u.Id)
+                        {
+                            <p>Change @u.Name to @nextRole?</p>
+                            <button disabled="@busy" class="elden-btn elden-btn-primary" @onclick="Confirm">Confirm</button>
+                            <button class="elden-btn" @onclick='() => target=null'>Cancel</button>
+                        }
+                        else
+                        {
+                            <div class="flex flex-wrap gap-2">
+                                @foreach (var r in new[] {"advisor","admin","blocked"}.Where(r=>r!=u.Role))
+                                {
+                                    <button class="elden-btn" disabled="@busy" @onclick="() => Choose(u,r)">@(r=="blocked"?"Disable":"Make "+r)</button>
+                                }
+                            </div>
+                        }
+                    }
+                }
+            </article>
+        }
+    }
+</main>
+@code {
+    record Account(string? Id,string Name,string Role, DateTimeOffset? LastLogin,DateTimeOffset? Expires);
+    record InviteResult(string Code);
+    List<Account> users=new();
+    bool busy;
+    string name="",role="advisor",code="",issued="",error="",search="",nextRole="";
+    string? target;
+    protected override Task OnInitializedAsync() => Session.IsOwner ? Refresh() : Task.CompletedTask;
+    Task Refresh() => Run(null);
+    void Choose(Account u,string r) {target=u.Id;nextRole=r;}
+    Task Confirm() => Run(async () => {
+        await Session.Manage<object>(new {action="role",id=target,role=nextRole});
+        target=null;
+    });
+    Task Revoke(Account u) => Run(async () => {
+        await Session.Manage<object>(new {action="revoke",name=u.Name});
+        if(issued==u.Name)code="";
+    });
+    Task Invite() => Run(async () => {
+        code="";
+        var result=await Session.Manage<InviteResult>(new {action="invite",name,role});
+        issued=name.Trim().ToLowerInvariant();
+        code=result.Code;
+        name="";role="advisor";
+    });
+    async Task Run(Func<Task>? change)
+    {
+        if(busy)return;
+        busy=true;error="";
+        try {
+            if(change!=null)await change();
+            users=await Session.Manage<List<Account>>(new {action="list"});
+        }
+        catch {error="Could not complete this request. Check the username and your access, then refresh.";}
+        finally {busy=false;}
+    }
+}

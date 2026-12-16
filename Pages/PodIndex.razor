@@ -1,3 +1,4 @@
+@inject ArenaSession Session
 @page "/pods"
 @inject NavigationManager NavigationManager
 @inject IJSRuntime JSRuntime
@@ -122,13 +123,15 @@
                     }
                 </div>
 
-                <!-- Hidden Pod Tracker Card -->
+                @if (Session.IsAdmin)
+        {
                 <div id="team-tracker-card" @onclick='() => NavigateTo("/podtracker")'
                      @onmouseover="PlayHover"
-                     class="hidden mt-8 elden-card p-6 cursor-pointer text-center" style="border-color: var(--er-purple);">
+                     class="mt-8 elden-card p-6 cursor-pointer text-center" style="border-color: var(--er-purple);">
                     <h2 class="font-heading text-xl mb-1" style="color: var(--er-purple);">Team Tracker</h2>
                     <p class="font-body text-sm" style="color: var(--er-text-dim);">Input and update team metrics</p>
                 </div>
+        }
             </section>
         }
     </div>
@@ -212,13 +215,13 @@
     private async Task NavigateToPod(string podName)
     {
         try { await JSRuntime.InvokeVoidAsync("eldenAudio.playClick"); } catch { }
-        NavigationManager.NavigateTo($"/pods/{podName}");
+        NavigationManager.NavigateTo($"pods/{podName}");
     }
 
     private async Task NavigateTo(string path)
     {
         try { await JSRuntime.InvokeVoidAsync("eldenAudio.playClick"); } catch { }
-        NavigationManager.NavigateTo(path);
+        NavigationManager.NavigateTo(path.TrimStart('/'));
     }
 
     private async Task PlayHover()
