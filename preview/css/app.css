@@ -1,0 +1,23 @@
+/* app.css -- structural styles, overrides, and page-specific layouts */
+/* Theme variables and design system are in elden-ring.css */
+
+.page {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+main {
+    flex: 1;
+}
+
+/* Make background images translucent */
+.opacity-15 {
+    opacity: 0.15;
+}
+
+/* Weekly tracker / table structural styles */
+table {
+    border-collapse: separate;
+    border-spacing: 0;
+}
