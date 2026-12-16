@@ -1,6 +1,6 @@
 @inject ArenaSession Session
 @inherits LayoutComponentBase
-@implements IDisposable
+@implements IAsyncDisposable
 @inject IJSRuntime JSRuntime
 @using GameScoreboard.Services
 @inject IDataService DataService
@@ -12,7 +12,7 @@
 
 <div class="relative min-h-screen elden-shell" style="background-color: var(--er-bg-primary);">
     <div class="elden-atmosphere"></div>
-    <canvas id="elden-particles-canvas"></canvas>
+    <canvas id="elden-particles-canvas" aria-hidden="true"></canvas>
     <div class="elden-vignette @(_isRouteTransitionActive ? "is-active" : "")"></div>
 
     @if (_ready && !_isAuthenticated)
@@ -92,6 +92,14 @@
 
     <footer class="relative z-10 text-center text-xs p-3 @(_showTermsModal ? "filter blur-sm" : "") transition-all duration-300"
             style="color: var(--er-text-muted);">
+        @if (_isAuthenticated && !_showTermsModal)
+        {
+            <label class="inline-flex items-center gap-2 mr-4" title="@(_isMuted ? "Unmute to enable ambient sound" : "Play background sound for this visit")">
+                <input type="checkbox" checked="@_ambientEnabled" disabled="@_isMuted"
+                       @onchange="ToggleAmbient" style="accent-color:var(--er-gold)" />
+                Ambient sound
+            </label>
+        }
         &copy; @DateTime.Now.Year Drew Carrillo. All Rights Reserved.
     </footer>
 </div>
@@ -102,6 +110,7 @@
     private void Revoke()
     {
         _showTermsModal = _showSearch = _membersLoaded = false;
+        if (_ambientEnabled) _ = StopAmbient();
         _allMembers.Clear();
         AppState.InvalidateCache();
         _ = InvokeAsync(StateHasChanged);
@@ -114,7 +123,7 @@
 
     // Existing state
     private bool _showTermsModal = false;
-    private bool _audioInitialized = false;
+    private bool _ambientEnabled;
     private bool _isMuted = false;
     private bool _isRouteTransitionActive = false;
     private string _currentChamberTitle = "Roundtable Hold";
@@ -211,20 +220,22 @@
     {
         AppState.StartPreload(DataService);
         _showTermsModal = await JSRuntime.InvokeAsync<string?>("sessionStorage.getItem", "termsAccepted") != "true";
-        if (!_showTermsModal) await InitAudio();
+        _isMuted = await JSRuntime.InvokeAsync<bool>("eldenAudio.isMuted");
         StateHasChanged();
     }
 
-    private async Task InitAudio()
+    private async Task ToggleAmbient(ChangeEventArgs change)
     {
-        if (_audioInitialized) return;
-        _audioInitialized = true;
-        try
-        {
-            await JSRuntime.InvokeVoidAsync("eldenAudio.init");
-            await JSRuntime.InvokeVoidAsync("eldenAudio.startAmbient");
-        }
-        catch { }
+        if (!_isMuted && change.Value is true)
+            _ambientEnabled = await JSRuntime.InvokeAsync<bool>("eldenAudio.startAmbient");
+        else
+            await StopAmbient();
+    }
+
+    private async Task StopAmbient()
+    {
+        _ambientEnabled = false;
+        await JSRuntime.InvokeVoidAsync("eldenAudio.stopAmbient");
     }
 
     private async Task HandleTermsAccepted()
@@ -233,7 +244,6 @@
         try
         {
             await JSRuntime.InvokeVoidAsync("sessionStorage.setItem", "termsAccepted", "true");
-            await InitAudio();
         }
         catch { }
         StateHasChanged();
@@ -244,6 +254,7 @@
         try
         {
             _isMuted = await JSRuntime.InvokeAsync<bool>("eldenAudio.toggleMute");
+            if (_isMuted) _ambientEnabled = false;
             StateHasChanged();
         }
         catch { }
@@ -356,9 +367,11 @@
         NavigationManager.NavigateTo(_contextNavTarget.TrimStart('/'));
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         Session.Revoked -= Revoke;
         NavigationManager.LocationChanged -= HandleLocationChanged;
+        await JSRuntime.InvokeVoidAsync("eldenParticles.stop");
+        if (_ambientEnabled) await StopAmbient();
     }
 }

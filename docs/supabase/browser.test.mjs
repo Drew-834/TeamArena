@@ -35,6 +35,17 @@ const host='http://localhost:3000'
 await page.addInitScript(()=>{
   sessionStorage.setItem('teamarena.zyegglxcyrhpouvsalxf.refresh.v1','mock')
   sessionStorage.setItem('termsAccepted','true')
+  window.tones = {contexts:0,starts:0,stops:0}
+  window.AudioContext = class extends AudioContext {
+    constructor(...args) { super(...args); window.tones.contexts++ }
+    createOscillator() {
+      const node=super.createOscillator()
+      const start=node.start.bind(node),stop=node.stop.bind(node)
+      node.start=(...args)=>{window.tones.starts++;start(...args)}
+      node.stop=(...args)=>{window.tones.stops++;stop(...args)}
+      return node
+    }
+  }
 })
 await page.route('**/*',async route=>{
  const req=route.request(),url=new URL(req.url())
@@ -58,6 +69,21 @@ await page.route('**/*',async route=>{
 const commits=()=>calls.filter(c=>c.action==='tracker_commit')
 try {
  await page.goto(host+'/weeklytracker')
+ const ambient=page.getByRole('checkbox',{name:'Ambient sound'})
+ await ambient.waitFor()
+ assert.equal(await ambient.isChecked(),false)
+ assert.deepEqual(await page.evaluate(()=>window.tones),{contexts:0,starts:0,stops:0})
+ await ambient.check()
+ await page.waitForFunction(()=>window.tones.starts===3)
+ await page.getByTitle('Mute',{exact:true}).click()
+ await page.waitForFunction(()=>window.tones.stops===3)
+ await page.reload()
+ await page.getByTitle('Unmute',{exact:true}).click()
+ assert.equal(await ambient.isChecked(),false)
+ assert.equal(await page.evaluate(()=>window.tones.contexts),0)
+ await page.evaluate(()=>window.eldenAudio.playClick())
+ assert.deepEqual(await page.evaluate(()=>window.tones),{contexts:1,starts:2,stops:2})
+ console.log('PASS silent startup, ambient opt-in, stored mute, unmute and short effects')
  const dept=page.locator('select').first(),period=page.locator('select').nth(1)
  await dept.selectOption({label:team})
  await period.selectOption({index:1})
