@@ -282,3 +282,39 @@ window.scrollToCenter = (element) => {
     if (!element) return;
     element.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
 };
+
+/** On Blazor in-app navigation, window scroll is often not reset; also run after long reveals when layout is final. */
+window.eldenScrollToTopOnNavigation = () => {
+    const apply = () => {
+        try {
+            window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        } catch (e) {
+            try {
+                window.scrollTo(0, 0);
+            } catch (e2) { /* no-op */ }
+        }
+        try {
+            if (document.documentElement) document.documentElement.scrollTop = 0;
+            if (document.body) document.body.scrollTop = 0;
+        } catch (e) { /* no-op */ }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => requestAnimationFrame(apply));
+    } else {
+        apply();
+    }
+};
+
+/** Clipboard (Today's Quest copy); returns true on success. */
+window.eldenWriteClipboard = async function (text) {
+    if (!text) return false;
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            return true;
+        }
+    } catch (e) {
+        console.warn('[eldenWriteClipboard]', e);
+    }
+    return false;
+};

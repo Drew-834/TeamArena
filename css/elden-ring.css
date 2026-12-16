@@ -64,6 +64,7 @@ html, body {
     padding: 0;
     height: 100%;
     overflow-x: hidden;
+    overflow-anchor: none;
     scroll-behavior: smooth;
     font-size: 16px;
     line-height: 1.6;
@@ -391,6 +392,28 @@ html, body {
     border-left: 3px solid var(--er-gold-dim);
 }
 
+/* Soft radial spotlight (Team Arena / index hero) on metric panels */
+.elden-panel-spotlight {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+}
+
+.elden-panel-spotlight::before {
+    content: '';
+    position: absolute;
+    inset: -25% -8% 35% -8%;
+    background: radial-gradient(ellipse 85% 75% at 50% 0%, rgba(200, 169, 78, 0.24), transparent 60%);
+    opacity: 0.65;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.elden-panel-spotlight > * {
+    position: relative;
+    z-index: 1;
+}
+
 .elden-divider {
     height: 1px;
     background: linear-gradient(90deg, transparent, var(--er-gold-dim), transparent);
@@ -532,9 +555,65 @@ html, body {
 
 .elden-xp-fill {
     height: 100%;
-    background: linear-gradient(90deg, var(--er-purple) 0%, #9a5aca 100%);
+    background: var(--er-purple);
     border-radius: 1px;
     transition: width 0.6s ease;
+}
+
+.elden-xp-bar--empty {
+    opacity: 0.45;
+}
+
+/* Tiers: CompanyRank from parser; 1-125 / 126-250 / 251-500; lower rank # = better. */
+@keyframes card-rank-breathe {
+    0%, 100% { box-shadow: 0 0 10px rgba(200, 169, 78, 0.22), 0 0 2px rgba(200, 169, 78, 0.35) inset; }
+    50% { box-shadow: 0 0 20px rgba(200, 169, 78, 0.42), 0 0 3px rgba(232, 210, 130, 0.45) inset; }
+}
+
+@keyframes card-rank-silver-breathe {
+    0%, 100% { box-shadow: 0 0 8px rgba(170, 185, 210, 0.35), 0 0 1px rgba(220, 230, 245, 0.25) inset; }
+    50% { box-shadow: 0 0 16px rgba(200, 210, 230, 0.5), 0 0 2px rgba(230, 240, 255, 0.35) inset; }
+}
+
+@keyframes rank-prism-shift {
+    0%, 100% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+}
+
+.elden-character-card--rank-gold {
+    border-color: rgba(200, 169, 78, 0.45) !important;
+    animation: card-rank-breathe 9s ease-in-out infinite;
+}
+
+.elden-character-card--rank-silver {
+    border-color: rgba(180, 195, 220, 0.45) !important;
+    animation: card-rank-silver-breathe 10s ease-in-out infinite;
+}
+
+.elden-character-card--rank-prismatic {
+    border-color: rgba(150, 200, 255, 0.5) !important;
+    /* Sheen is ::after only — avoids clashing with gold "breath" */
+}
+
+.elden-character-card--rank-prismatic::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    border-radius: 2px;
+    opacity: 0.55;
+    background: linear-gradient(
+        125deg,
+        rgba(255, 80, 200, 0.18) 0%,
+        rgba(100, 220, 255, 0.16) 25%,
+        rgba(200, 255, 120, 0.12) 50%,
+        rgba(160, 100, 255, 0.2) 75%,
+        rgba(255, 200, 100, 0.14) 100%
+    );
+    background-size: 220% 220%;
+    animation: rank-prism-shift 10s ease-in-out infinite;
+    mix-blend-mode: color-dodge;
 }
 
 /* ===== LEADERBOARD / RANK ===== */
@@ -1178,6 +1257,10 @@ html, body {
     padding: 1.8rem;
 }
 
+.tracker-command-compact {
+    max-width: 100%;
+}
+
 .tracker-command-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.2fr) minmax(380px, 0.9fr);
@@ -1225,6 +1308,26 @@ html, body {
     font-size: 0.82rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;
+    max-width: 32ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tracker-command-pill--wrap {
+    max-width: min(100%, 22rem);
+    align-items: flex-start;
+}
+
+.tracker-command-pill-value--multiline {
+    text-transform: none;
+    font-family: var(--font-body);
+    letter-spacing: 0.04em;
+    white-space: normal;
+    max-width: 28ch;
+    line-height: 1.35;
+    font-size: 0.78rem;
+    color: var(--er-gold);
 }
 
 .tracker-command-callouts {
@@ -2471,9 +2574,611 @@ html, body {
     animation: goldShimmer 2.5s ease-in-out infinite;
 }
 
+/* Today’s Quest: click to copy */
+.quest-panel-clickable {
+    cursor: pointer;
+    transition: box-shadow 0.2s ease, border-color 0.2s ease;
+    position: relative;
+}
+
+.quest-panel-clickable:hover {
+    box-shadow: 0 0 20px rgba(200, 169, 78, 0.12);
+}
+
+.quest-copy-toast {
+    position: fixed;
+    bottom: 1.5rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10001;
+    padding: 0.5rem 1.25rem;
+    border-radius: 999px;
+    font-family: var(--font-heading);
+    font-size: 0.85rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--er-gold-bright);
+    background: rgba(10, 10, 15, 0.92);
+    border: 1px solid rgba(200, 169, 78, 0.45);
+    box-shadow: 0 0 24px rgba(200, 169, 78, 0.25);
+    animation: questToastIn 0.25s ease-out;
+}
+
+@keyframes questToastIn {
+    from { opacity: 0; transform: translateX(-50%) translateY(8px); }
+    to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+/* Champion / character page reveal (gacha-style) */
+.champion-reveal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(ellipse 80% 60% at 50% 40%, rgba(20, 18, 28, 0.97) 0%, rgba(0, 0, 0, 0.98) 70%);
+    pointer-events: all;
+}
+
+.champion-reveal-curtain-in {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background: #000;
+    pointer-events: none;
+    animation: championRevealFromBlack 1.2s var(--er-ease-soft) forwards;
+}
+
+@keyframes championRevealFromBlack {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+
+.champion-reveal-curtain-exit {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    background: #000;
+    pointer-events: none;
+    opacity: 0;
+}
+
+.champion-reveal-curtain-exit.is-active {
+    animation: championRevealToBlack 1s var(--er-ease-soft) forwards;
+}
+
+@keyframes championRevealToBlack {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.champion-ledger-wrap {
+    animation: championLedgerMount 0.95s var(--er-ease-soft) forwards;
+    opacity: 0;
+}
+
+@keyframes championLedgerMount {
+    to { opacity: 1; }
+}
+
+/* Character dossier: responsive two-column layout is built in CharacterDossierLayout.razor (flex); avoid CSS grid
+   with shared-row pairing so a tall "Today's Quest" no longer shoves Performance Metrics under a huge gap. */
+
+.champion-reveal-burst {
+    position: absolute;
+    z-index: 0;
+    inset: -20%;
+    background: conic-gradient(from 0deg, rgba(200, 169, 78, 0.15), transparent 25%, rgba(100, 80, 200, 0.08) 50%, transparent 75%, rgba(200, 169, 78, 0.12) 100%);
+    animation: championRevealSpin 10s linear infinite;
+    opacity: 0.5;
+    pointer-events: none;
+}
+
+@keyframes championRevealSpin {
+    to { transform: rotate(360deg); }
+}
+
+.champion-reveal-card {
+    position: relative;
+    z-index: 1;
+    width: min(20rem, 86vw);
+    min-height: 12rem;
+    padding: 2rem 1.5rem 2.25rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(200, 169, 78, 0.35);
+    border-radius: 4px;
+    background: linear-gradient(180deg, rgba(28, 26, 36, 0.95) 0%, rgba(8, 8, 12, 0.92) 100%);
+    box-shadow:
+        0 0 40px rgba(200, 169, 78, 0.2),
+        inset 0 0 60px rgba(0, 0, 0, 0.5);
+    animation: championRevealCardPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes championRevealCardPulse {
+    0%, 100% { transform: scale(1) translateY(0); box-shadow: 0 0 30px rgba(200, 169, 78, 0.18), inset 0 0 50px rgba(0, 0, 0, 0.5); }
+    50% { transform: scale(1.02) translateY(-4px); box-shadow: 0 0 50px rgba(200, 169, 78, 0.35), inset 0 0 50px rgba(0, 0, 0, 0.45); }
+}
+
+.champion-reveal-rune {
+    margin-bottom: 0.75rem;
+}
+
+.champion-reveal-kicker {
+    font-family: var(--font-body);
+    font-size: 0.7rem;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+    color: var(--er-gold-dim);
+    margin: 0 0 0.5rem 0;
+}
+
+.champion-reveal-title {
+    font-family: var(--font-heading);
+    font-size: 1.1rem;
+    color: var(--er-gold-bright);
+    text-shadow: 0 0 20px rgba(200, 169, 78, 0.35);
+    margin: 0;
+}
+
 #elden-particles-canvas {
     position: fixed;
     inset: 0;
     pointer-events: none;
     z-index: 1;
+}
+
+/* ===== MONTHLY PERFORMANCE REVIEW ===== */
+
+.performance-review-root {
+    outline: none;
+    min-height: 100vh;
+}
+
+.review-loading-overlay {
+    z-index: 200;
+}
+
+.review-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 1rem;
+}
+
+.review-picker-card {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.review-picker-card:hover {
+    border-color: var(--er-gold);
+    box-shadow: 0 0 20px rgba(200, 169, 78, 0.2);
+}
+
+.review-picker-avatar {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid var(--er-border-gold);
+}
+
+.review-picker-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.review-picker-name {
+    font-family: var(--font-heading);
+    color: var(--er-gold-bright);
+}
+
+.review-picker-pod,
+.review-picker-period {
+    font-size: 0.75rem;
+    color: var(--er-text-dim);
+}
+
+.review-stage {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    padding: 1.5rem;
+}
+
+.review-stage-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 2rem;
+    z-index: 10;
+}
+
+.review-skip-btn {
+    margin-right: auto;
+}
+
+.review-stage-champion {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.review-stage-avatar {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid var(--er-gold-dark);
+}
+
+.review-stage-name {
+    font-family: var(--font-heading);
+    color: var(--er-gold);
+    margin: 0;
+}
+
+.review-stage-meta {
+    font-size: 0.8rem;
+    color: var(--er-text-dim);
+    margin: 0;
+}
+
+.review-progress {
+    display: flex;
+    gap: 0.35rem;
+    margin-left: auto;
+}
+
+.review-progress-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--er-border);
+    transition: background 0.3s ease, transform 0.3s ease;
+}
+
+.review-progress-dot.is-active {
+    background: var(--er-gold-dim);
+}
+
+.review-progress-dot.is-current {
+    background: var(--er-gold-bright);
+    transform: scale(1.3);
+    box-shadow: 0 0 8px rgba(200, 169, 78, 0.6);
+}
+
+.review-kpi-slide {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 2rem;
+    position: relative;
+    opacity: 0;
+    transform: translateY(24px);
+    transition: opacity 0.5s ease, transform 0.5s ease;
+}
+
+.review-kpi-slide-visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.review-kpi-burst {
+    position: absolute;
+    inset: -20%;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(circle at center, rgba(200, 169, 78, 0.15) 0%, transparent 70%);
+    animation: fade-in 0.8s ease forwards;
+}
+
+.review-tier-exceptional .review-kpi-burst {
+    opacity: 1;
+    animation: gold-pulse 2s ease infinite;
+}
+
+.review-tier-concern .review-kpi-slide-visible {
+    animation: focus-five-alert 0.6s ease;
+}
+
+.review-kpi-header {
+    text-align: center;
+    margin-bottom: 2rem;
+    width: 100%;
+}
+
+.review-kpi-weight {
+    font-size: 0.7rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--er-text-muted);
+}
+
+.review-kpi-title {
+    font-family: var(--font-heading);
+    font-size: 2rem;
+    color: var(--er-gold-bright);
+    margin: 0.5rem 0;
+}
+
+.review-kpi-tier-badge {
+    display: inline-block;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--er-border-gold);
+    font-size: 0.75rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.review-tier-exceptional .review-kpi-tier-badge {
+    color: var(--er-gold-bright);
+    border-color: var(--er-gold-bright);
+    animation: gold-pulse 2s ease infinite;
+}
+
+.review-tier-strong .review-kpi-tier-badge {
+    color: var(--er-green-bright);
+    border-color: var(--er-green-bright);
+}
+
+.review-tier-concern .review-kpi-tier-badge {
+    color: var(--er-red-bright);
+    border-color: var(--er-red-bright);
+}
+
+.review-kpi-values {
+    display: flex;
+    gap: 2rem;
+    justify-content: center;
+    margin-bottom: 2rem;
+    flex-wrap: wrap;
+}
+
+.review-kpi-current,
+.review-kpi-delta {
+    text-align: center;
+}
+
+.review-kpi-label {
+    display: block;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--er-text-muted);
+    margin-bottom: 0.25rem;
+}
+
+.review-kpi-value {
+    font-family: var(--font-heading);
+    font-size: 2.5rem;
+    color: var(--er-text);
+}
+
+.review-kpi-delta-value {
+    font-family: var(--font-mono);
+    font-size: 1.25rem;
+}
+
+.review-delta-positive {
+    color: var(--er-green-bright);
+}
+
+.review-delta-negative {
+    color: var(--er-red-bright);
+}
+
+.review-kpi-goal-block {
+    width: 100%;
+    margin-bottom: 1.5rem;
+}
+
+.review-kpi-goal-header {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.85rem;
+    color: var(--er-text-dim);
+    margin-bottom: 0.5rem;
+}
+
+.review-kpi-goal-track {
+    height: 8px;
+    background: var(--er-bg-secondary);
+    border: 1px solid var(--er-border);
+    overflow: hidden;
+}
+
+.review-kpi-goal-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--er-gold-dark), var(--er-gold-bright));
+    transition: width 0.8s ease;
+}
+
+.review-tier-concern .review-kpi-goal-fill {
+    background: linear-gradient(90deg, var(--er-red), var(--er-orange-bright));
+}
+
+.review-kpi-score-row {
+    text-align: center;
+    margin-bottom: 1rem;
+}
+
+.review-kpi-score-value {
+    font-family: var(--font-heading);
+    font-size: 3rem;
+    color: var(--er-gold);
+    margin-left: 0.5rem;
+}
+
+.review-kpi-score-prior {
+    font-size: 0.9rem;
+    color: var(--er-text-muted);
+    margin-left: 0.5rem;
+}
+
+.review-kpi-hint {
+    font-size: 0.75rem;
+    color: var(--er-text-muted);
+    text-align: center;
+    margin-top: 2rem;
+    letter-spacing: 0.05em;
+}
+
+.review-total-reveal {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transform: scale(0.92);
+    transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+.review-total-visible {
+    opacity: 1;
+    transform: scale(1);
+}
+
+.review-total-kicker {
+    font-size: 0.8rem;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: var(--er-gold-dim);
+}
+
+.review-total-score {
+    font-family: var(--font-heading);
+    font-size: 5rem;
+    color: var(--er-gold-bright);
+    margin: 0.5rem 0;
+    text-shadow: 0 0 40px rgba(200, 169, 78, 0.4);
+}
+
+.review-total-high .review-total-score {
+    animation: rune-glow 2s ease infinite, gold-pulse 3s ease infinite;
+}
+
+.review-total-low .review-total-score {
+    color: var(--er-text-dim);
+    text-shadow: none;
+}
+
+.review-total-delta,
+.review-total-prior,
+.review-total-rank {
+    font-family: var(--font-body);
+    color: var(--er-text-dim);
+    margin: 0.25rem 0;
+}
+
+.review-recap {
+    flex: 1;
+    max-width: 560px;
+    margin: 0 auto;
+    opacity: 0;
+    transform: translateY(16px);
+    transition: opacity 0.5s ease, transform 0.5s ease;
+}
+
+.review-recap-visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.review-recap-header {
+    text-align: center;
+    margin-bottom: 2rem;
+}
+
+.review-recap-kicker {
+    font-size: 0.7rem;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+    color: var(--er-gold-dim);
+}
+
+.review-recap-title {
+    font-family: var(--font-heading);
+    font-size: 2rem;
+    color: var(--er-gold-bright);
+    margin: 0.25rem 0;
+}
+
+.review-recap-score-card {
+    text-align: center;
+    padding: 1.5rem;
+    border: 1px solid var(--er-border-gold);
+    background: var(--er-bg-panel);
+    margin-bottom: 1.5rem;
+}
+
+.review-recap-score-value {
+    display: block;
+    font-family: var(--font-heading);
+    font-size: 3rem;
+    color: var(--er-gold);
+}
+
+.review-recap-section-title {
+    font-family: var(--font-heading);
+    font-size: 1rem;
+    color: var(--er-gold-dim);
+    margin-bottom: 0.5rem;
+}
+
+.review-recap-list {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 1.5rem 0;
+}
+
+.review-recap-list li {
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--er-border);
+}
+
+.review-recap-strengths li {
+    color: var(--er-green-bright);
+}
+
+.review-recap-focus li {
+    color: var(--er-orange-bright);
+}
+
+.review-recap-actions {
+    display: flex;
+    gap: 1rem;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-top: 1.5rem;
+}
+
+.review-recap-all-clear {
+    text-align: center;
+    color: var(--er-green-bright);
+    margin-bottom: 1rem;
+}
+/* Keep the owner tools usable on a phone. */
+.elden-shell-actions .elden-shell-nav-btn { min-width: auto; display: inline-flex; align-items: center; justify-content: center; }
+@media (max-width: 720px) {
+    .elden-shell-header-inner { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0.4rem; }
+    .elden-shell-titleblock { order: 3; width:100%; }
+    .elden-shell-header-inner .elden-shell-nav-btn { min-width:0; min-height:44px; padding:0.5rem; letter-spacing:0.05em; }
+    .elden-shell-actions { flex-wrap:wrap; gap:0.35rem; }
+    input.elden-input, select.elden-input { font-size:16px; }
 }
