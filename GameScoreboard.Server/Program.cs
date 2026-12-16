@@ -13,6 +13,26 @@ public class Program
     {
         var builder = WebApplication.CreateBuilder(args);
 
+        // Both TeamArena sites now use Supabase. Keep the retired Azure host
+        // from reading or changing SQL data, including startup schema changes.
+        if (string.Equals(builder.Configuration["WEBSITE_SITE_NAME"], "teamarena-api-start",
+                          StringComparison.OrdinalIgnoreCase))
+        {
+            var retired = builder.Build();
+            retired.Run(async context =>
+            {
+                context.Response.StatusCode = StatusCodes.Status410Gone;
+                context.Response.Headers.CacheControl = "no-store";
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    message = "This TeamArena API is retired. Reload TeamArena to sign in.",
+                    site = "https://drew-834.github.io/TeamArena/"
+                });
+            });
+            retired.Run();
+            return;
+        }
+
         // Add services to the container.
         builder.Services.AddControllers()
             .AddJsonOptions(options =>
