@@ -123,8 +123,13 @@
     private string _contextNavTarget = "/";
     private string _routeKey = "route-initial";
 
+    private bool IsReviewRoute(string location) =>
+        NavigationManager.ToBaseRelativePath(location).Split('?', '#')[0].Trim('/').Split('/')[0]
+            .Equals("performance-review", StringComparison.OrdinalIgnoreCase);
+
     protected override void OnInitialized()
     {
+        if (IsReviewRoute(NavigationManager.Uri)) _routeKey = "performance-review";
         Session.Revoked += Revoke;
         UpdateRouteChrome(NavigationManager.Uri);
         NavigationManager.LocationChanged += HandleLocationChanged;
@@ -247,7 +252,8 @@
     private async void HandleLocationChanged(object? sender, LocationChangedEventArgs e)
     {
         UpdateRouteChrome(e.Location);
-        _routeKey = $"route-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
+        // Keep one picker alive while switching between the review and its member URL.
+        _routeKey = IsReviewRoute(e.Location) ? "performance-review" : $"route-{Guid.NewGuid()}";
 
         // SPA client navigation may preserve window scrollY; reset unless navigating to a hash target.
         var relPath = NavigationManager.ToBaseRelativePath(e.Location);

@@ -127,11 +127,15 @@
                         </tbody>
                     </table>
                 </div>
-            }
                 <div class="flex gap-2 mt-3">
                     <button class="elden-btn" disabled="@(_offset == 0 || _loadingHistory)" @onclick="() => PageHistory(_offset - 10)">Newer</button>
                     <button class="elden-btn" disabled="@(!_moreHistory || _loadingHistory)" @onclick="() => PageHistory(_offset + 10)">Older</button>
                 </div>
+            }
+            else if (_loadingHistory)
+            {
+                <p class="text-center" role="status">Loading history…</p>
+            }
             else
             {
                 <p class="text-center font-body" style="color: var(--er-text-muted);">No snapshots yet.</p>
@@ -430,7 +434,7 @@
             _allMembersCache = (await AppState.GetOrFetchMembersAsync(DataService))?.ToList() ?? new List<TeamMember>();
             Console.WriteLine($"[PodOverview] Fetched {_allMembersCache.Count} total members");
             PopulateFromCache();
-            await LoadSnapshots();
+            if (_showHistory) await LoadSnapshots();
         }
         catch (Exception ex)
         {
@@ -462,13 +466,18 @@
         }
 
         PopulateFromCache();
-        await LoadSnapshots();
+        if (_showHistory) await LoadSnapshots();
         _isLoading = false;
         StateHasChanged();
     }
 
     private void ResetState()
     {
+        _historyVersion++;
+        _loadingHistory = false;
+        _snapshots.Clear();
+        _expandedRows = null;
+        _expandedSnapshotId = null;
         _latestPeriod = null;
         _departmentAverages.Clear();
         _highPerformerNames.Clear();
@@ -742,34 +751,28 @@
 
         try
         {
-            var snapshotData = _teamMembers.Select(m => new
+            var team = PodName;
+            var current = await DataService.GetTeamMembersAsync(team);
+            var period = PodLeaderboardCalculator.DetermineLatestPeriod(current);
+            if (string.IsNullOrEmpty(period) || team != PodName)
+                throw new InvalidOperationException("No current metrics available for this team.");
+            var snapshotData = current.Select(m => new
             {
-                m.Name,
-                m.Id,
-                WeightedScore = GetWeightedScore(m).ToString("F1", CultureInfo.InvariantCulture),
-                Metrics = GetOverviewMetrics(PodName).ToDictionary(
-                    key => key,
-                    key =>
-                    {
-                        var val = GetMemberMetricValue(m, key);
-                        return val.HasValue ? FormatMetricValue(val.Value, key) : "—";
-                    })
+                m.Name, m.Id,
+                WeightedScore = PodLeaderboardCalculator.GetWeightedScore(m,period)
+                    .ToString("F1", CultureInfo.InvariantCulture),
+                Metrics = m.MetricRecords?.Where(r => r.Period == period)
+                    .ToDictionary(r => r.MetricKey, r => r.Value ?? "—") ?? new Dictionary<string,string>()
             }).ToList();
-
-            var json = JsonSerializer.Serialize(snapshotData);
-
-            var snapshot = new GameScoreboard.Models.PodSnapshot
+            await DataService.SavePodSnapshotAsync(new GameScoreboard.Models.PodSnapshot
             {
-                PodName = PodName,
-                Label = _latestPeriod ?? "Manual Backup",
-                JsonData = json
-            };
-
-            await DataService.SavePodSnapshotAsync(snapshot);
-            await LoadSnapshots();
-
+                PodName = team,
+                Label = period,
+                JsonData = JsonSerializer.Serialize(snapshotData)
+            });
             _backupSuccess = true;
-            _backupMessage = $"Snapshot saved at {DateTime.Now:MMM dd, yyyy h:mm tt} with {_teamMembers.Count} members.";
+            _backupMessage = $"Saved a {period} snapshot for {current.Count} members.";
+            if (_showHistory) await LoadSnapshots();
         }
         catch (Exception ex)
         {
@@ -783,9 +786,10 @@
         }
     }
 
-    private void ToggleHistory()
+    private async Task ToggleHistory()
     {
         _showHistory = !_showHistory;
+        if (_showHistory) await LoadSnapshots();
     }
 
     private async Task ToggleSnapshotDetail(int snapshotId)

@@ -253,7 +253,8 @@
         _revealExiting = false;
         _slideIndex = 0;
         _soundPlayedForCurrentSlide = false;
-        NavigationManager.NavigateTo($"performance-review/{memberId}", replace: true);
+        if (MemberId != memberId)
+            NavigationManager.NavigateTo($"performance-review/{memberId}", replace: true);
         StateHasChanged();
 
         var loadStart = DateTime.UtcNow;
