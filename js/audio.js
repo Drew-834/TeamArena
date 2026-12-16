@@ -1,23 +1,30 @@
 window.eldenAudio = (function () {
     let audioCtx = null;
-    let isInitialized = false;
     let isMuted = false;
     let masterVolume = 0.3;
+    const muteKey = 'teamarena.effects.muted';
+    try { isMuted = localStorage.getItem(muteKey) === 'true'; } catch { }
     let ambientGain = null;
     let ambientSource = null;
+
+    function canPlay() {
+        // Don't queue hover tones while the browser is waiting for a first gesture.
+        return !isMuted && !document.hidden &&
+            (!navigator.userActivation || navigator.userActivation.hasBeenActive);
+    }
 
     function getContext() {
         if (!audioCtx) {
             audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         }
         if (audioCtx.state === 'suspended') {
-            audioCtx.resume();
+            audioCtx.resume().catch(() => {});
         }
         return audioCtx;
     }
 
     function playTone(freq, duration, type, volume, fadeIn, fadeOut) {
-        if (isMuted) return;
+        if (!canPlay()) return;
         try {
             const ctx = getContext();
             const osc = ctx.createOscillator();
@@ -45,29 +52,30 @@ window.eldenAudio = (function () {
         });
     }
 
+    document.addEventListener('visibilitychange', () => {
+        if (!audioCtx) return;
+        if (document.hidden && audioCtx.state === 'running') audioCtx.suspend().catch(() => {});
+        else if (!document.hidden && ambientSource && !isMuted) audioCtx.resume().catch(() => {});
+    });
+
     return {
-        init: function () {
-            if (isInitialized) return;
-            try {
-                getContext();
-                isInitialized = true;
-            } catch (e) { }
-        },
+        // The context is only created on demand, never during page startup.
+        init: function () { return isMuted; },
 
         playHover: function () {
-            if (isMuted) return;
+            if (!canPlay()) return;
             playTone(800, 0.08, 'sine', 0.04, 0.01, 0.03);
             playTone(1200, 0.06, 'sine', 0.02, 0.01, 0.02);
         },
 
         playClick: function () {
-            if (isMuted) return;
+            if (!canPlay()) return;
             playTone(220, 0.15, 'triangle', 0.08, 0.01, 0.08);
             playTone(330, 0.12, 'sine', 0.04, 0.02, 0.06);
         },
 
         playTransition: function () {
-            if (isMuted) return;
+            if (!canPlay()) return;
             try {
                 const ctx = getContext();
                 const dur = 0.4;
@@ -90,29 +98,29 @@ window.eldenAudio = (function () {
         },
 
         playTriumph: function () {
-            if (isMuted) return;
+            if (!canPlay()) return;
             playChord([523, 659, 784, 1047], 0.5, 'sine', 0.12);
         },
 
         playAffirm: function () {
-            if (isMuted) return;
+            if (!canPlay()) return;
             playTone(660, 0.2, 'sine', 0.08, 0.02, 0.06);
             playTone(880, 0.15, 'sine', 0.05, 0.05, 0.05);
         },
 
         playNeutral: function () {
-            if (isMuted) return;
+            if (!canPlay()) return;
             playTone(440, 0.25, 'sine', 0.06, 0.03, 0.08);
         },
 
         playConcern: function () {
-            if (isMuted) return;
+            if (!canPlay()) return;
             playTone(180, 0.3, 'triangle', 0.1, 0.02, 0.1);
             playTone(140, 0.35, 'triangle', 0.07, 0.08, 0.12);
         },
 
         playFinaleHigh: function () {
-            if (isMuted) return;
+            if (!canPlay()) return;
             playChord([392, 494, 587, 740], 0.7, 'sine', 0.14);
             setTimeout(function () {
                 playChord([523, 659, 784], 0.5, 'sine', 0.1);
@@ -120,13 +128,14 @@ window.eldenAudio = (function () {
         },
 
         playFinaleLow: function () {
-            if (isMuted) return;
+            if (!canPlay()) return;
             playTone(220, 0.5, 'sine', 0.08, 0.05, 0.2);
             playTone(165, 0.6, 'triangle', 0.06, 0.1, 0.25);
         },
 
         startAmbient: function () {
-            if (isMuted || ambientSource) return;
+            if (!canPlay()) return false;
+            if (ambientSource) return true;
             try {
                 const ctx = getContext();
                 ambientGain = ctx.createGain();
@@ -148,25 +157,30 @@ window.eldenAudio = (function () {
                     if (!ambientSource) ambientSource = [];
                     ambientSource.push(osc);
                 });
-            } catch (e) { }
+                return true;
+            } catch {
+                this.stopAmbient();
+                return false;
+            }
         },
 
         stopAmbient: function () {
             if (ambientSource) {
                 ambientSource.forEach(function (osc) {
-                    try { osc.stop(); } catch (e) { }
+                    try { osc.stop(); osc.disconnect(); } catch { }
                 });
                 ambientSource = null;
+            }
+            if (ambientGain) {
+                ambientGain.disconnect();
+                ambientGain = null;
             }
         },
 
         toggleMute: function () {
             isMuted = !isMuted;
-            if (isMuted) {
-                this.stopAmbient();
-            } else {
-                this.startAmbient();
-            }
+            try { localStorage.setItem(muteKey, String(isMuted)); } catch { }
+            if (isMuted) this.stopAmbient();
             return isMuted;
         },
 

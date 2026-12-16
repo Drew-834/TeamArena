@@ -1,147 +1,146 @@
 window.eldenParticles = (function () {
-    let canvas = null;
-    let ctx = null;
+    // Keep all motion in viewport coordinates. Zoom and display density must
+    // never determine particle positions, lifetimes, or how many we create.
+    const MAX_PIXELS = 1440000;
+    const FRAME_MS = 1000 / 30;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let canvas, ctx, frame, width, height, lastTime;
+    let count = 52;
     let particles = [];
-    let animFrame = null;
-    let isRunning = false;
-    const BASE_PARTICLE_COUNT = 52;
+    let sprites = [];
 
-    function Particle() {
-        this.reset();
-        this.y = Math.random() * (canvas ? canvas.height : 800);
+    // Bake the small gold halo and occasional ring once instead of blurring
+    // every particle on every frame.
+    function sprite(size) {
+        const image = document.createElement('canvas');
+        image.width = image.height = 48;
+        const brush = image.getContext('2d');
+        brush.translate(24, 24);
+        brush.fillStyle = '#c8a94e';
+        brush.shadowColor = 'rgba(200,169,78,0.6)';
+        brush.shadowBlur = size * 4;
+        brush.beginPath();
+        brush.arc(0, 0, size, 0, Math.PI * 2);
+        brush.fill();
+        if (size > 2.3) {
+            brush.strokeStyle = 'rgba(232,210,130,0.24)';
+            brush.lineWidth = 0.6;
+            brush.beginPath();
+            brush.arc(0, 0, size * 2, 0, Math.PI * 2);
+            brush.stroke();
+        }
+        return image;
     }
 
-    Particle.prototype.reset = function () {
-        this.x = Math.random() * (canvas ? canvas.width : 1200);
-        this.y = canvas ? canvas.height + 10 : 810;
-        this.size = Math.random() * 3 + 0.6;
-        this.speedY = -(Math.random() * 0.38 + 0.12);
-        this.speedX = (Math.random() - 0.5) * 0.22;
-        this.opacity = 0;
-        this.maxOpacity = Math.random() * 0.42 + 0.18;
-        this.fadeInRate = Math.random() * 0.008 + 0.003;
-        this.life = 0;
-        this.maxLife = Math.random() * 720 + 420;
-        this.flickerSpeed = Math.random() * 0.02 + 0.01;
-        this.wobble = Math.random() * Math.PI * 2;
-        this.driftRadius = Math.random() * 0.18 + 0.06;
-    };
+    function spawn(p, initial) {
+        p.x = Math.random();
+        p.y = Math.random();
+        p.image = sprites[Math.floor(Math.random() * sprites.length)];
+        p.speedY = 7 + Math.random() * 23;
+        p.speedX = (Math.random() - 0.5) * 13;
+        p.opacity = 0.18 + Math.random() * 0.42;
+        p.lifetime = 7 + Math.random() * 12;
+        p.age = initial ? Math.random() * p.lifetime : 0;
+        p.phase = Math.random() * Math.PI * 2;
+        p.flicker = 0.6 + Math.random() * 1.2;
+        p.drift = 3.6 + Math.random() * 11;
+        return p;
+    }
 
-    Particle.prototype.update = function () {
-        this.life++;
-        this.wobble += this.flickerSpeed;
-
-        if (this.life < this.maxLife * 0.15) {
-            this.opacity = Math.min(this.maxOpacity, this.opacity + this.fadeInRate);
-        } else if (this.life > this.maxLife * 0.7) {
-            this.opacity *= 0.995;
-        }
-
-        this.x += this.speedX + Math.sin(this.wobble) * this.driftRadius;
-        this.y += this.speedY;
-
-        if (this.life > this.maxLife || this.y < -20 || this.opacity < 0.01) {
-            this.reset();
-        }
-    };
-
-    Particle.prototype.draw = function () {
-        if (this.opacity <= 0) return;
-
-        var flicker = 0.7 + Math.sin(this.wobble) * 0.3;
-        var alpha = this.opacity * flicker;
-
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = '#c8a94e';
-        ctx.shadowColor = 'rgba(200, 169, 78, 0.6)';
-        ctx.shadowBlur = this.size * 4;
-
-        ctx.beginPath();
-        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (this.size > 2.3) {
-            ctx.globalAlpha = alpha * 0.3;
-            ctx.strokeStyle = 'rgba(232, 210, 130, 0.8)';
-            ctx.lineWidth = 0.6;
-            ctx.beginPath();
-            ctx.arc(this.x, this.y, this.size * 2, 0, Math.PI * 2);
-            ctx.stroke();
-        }
-
-        ctx.restore();
-    };
+    function populate() {
+        while (particles.length < count) particles.push(spawn({}, true));
+        particles.length = count;
+    }
 
     function resize() {
-        if (!canvas) return;
-        var ratio = window.devicePixelRatio || 1;
-        canvas.width = Math.floor(window.innerWidth * ratio);
-        canvas.height = Math.floor(window.innerHeight * ratio);
-        canvas.style.width = window.innerWidth + 'px';
-        canvas.style.height = window.innerHeight + 'px';
-        if (ctx) {
-            ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-        }
-        updateParticleCount();
+        width = Math.max(1, window.innerWidth);
+        height = Math.max(1, window.innerHeight);
+        const scale = Math.min(1, Math.sqrt(MAX_PIXELS / (width * height)), 2560 / Math.max(width, height));
+        const w = Math.max(1, Math.floor(width * scale));
+        const h = Math.max(1, Math.floor(height * scale));
+        if (canvas.width !== w) canvas.width = w;
+        if (canvas.height !== h) canvas.height = h;
+        ctx.setTransform(w / width, 0, 0, h / height, 0, 0);
     }
 
-    function updateParticleCount() {
-        var target = Math.max(34, Math.min(70, Math.floor(window.innerWidth / 30)));
-        while (particles.length < target) particles.push(new Particle());
-        while (particles.length > target) particles.pop();
-    }
-
-    function animate() {
-        if (!isRunning || !ctx || !canvas) return;
-
+    function animate(now) {
+        if (!canvas.isConnected) { stop(); return; }
+        frame = requestAnimationFrame(animate);
+        if (lastTime != null && now - lastTime < FRAME_MS - 0.5) return;
+        const dt = lastTime == null ? 0 : Math.min(0.1, (now - lastTime) / 1000);
+        lastTime = now;
+        // A resize can leave old pixels behind when the drawing transform
+        // changes. Clear the entire backing store in its own coordinate space.
+        ctx.resetTransform();
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        for (var i = 0; i < particles.length; i++) {
-            particles[i].update();
-            particles[i].draw();
+        ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+        for (const p of particles) {
+            p.age += dt;
+            if (p.age >= p.lifetime) spawn(p, false);
+            p.phase += dt * p.flicker;
+            const wave = Math.sin(p.phase);
+            p.x += (p.speedX + wave * p.drift) * dt / width;
+            p.y -= p.speedY * dt / height;
+            if (p.y * height < -24 || p.x * width < -24 || p.x * width > width + 24) {
+                spawn(p, false);
+                continue;
+            }
+            const life = p.age / p.lifetime;
+            const fade = Math.min(1, life / 0.15, (1 - life) / 0.3);
+            ctx.globalAlpha = p.opacity * fade * (0.7 + wave * 0.3);
+            ctx.drawImage(p.image, p.x * width - 24, p.y * height - 24);
         }
+    }
 
-        animFrame = requestAnimationFrame(animate);
+    function sync() {
+        if (frame != null) cancelAnimationFrame(frame);
+        frame = lastTime = null;
+        if (document.hidden || motion.matches || count === 0) {
+            ctx.resetTransform();
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            return;
+        }
+        resize();
+        if (!sprites.length) sprites = Array.from({length: 10}, (_, i) => sprite(0.6 + i / 3));
+        populate();
+        frame = requestAnimationFrame(animate);
+    }
+
+    function stop() {
+        if (frame != null) cancelAnimationFrame(frame);
+        window.removeEventListener('resize', onResize);
+        document.removeEventListener('visibilitychange', sync);
+        motion.removeEventListener('change', sync);
+        if (ctx) {
+            ctx.resetTransform();
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+        canvas = ctx = frame = lastTime = null;
+        particles = [];
+    }
+
+    function onResize() {
+        if (frame != null) resize();
     }
 
     return {
-        init: function (canvasId) {
-            var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            if (reducedMotion) return;
-
-            var self = this;
-            // Defer so Blazor-rendered canvas is in the DOM and laid out
-            requestAnimationFrame(function () {
-                canvas = document.getElementById(canvasId);
-                if (!canvas) return;
-
-                ctx = canvas.getContext('2d');
-                resize();
-                window.addEventListener('resize', resize);
-
-                particles = [];
-                for (var i = 0; i < BASE_PARTICLE_COUNT; i++) {
-                    particles.push(new Particle());
-                }
-                updateParticleCount();
-
-                isRunning = true;
-                animate();
-            });
+        init(canvasId) {
+            const next = document.getElementById(canvasId);
+            if (canvas && canvas === next) return;
+            stop();
+            if (!next || !(ctx = next.getContext('2d'))) return;
+            canvas = next;
+            canvas.style.width = canvas.style.height = '100%';
+            window.addEventListener('resize', onResize);
+            document.addEventListener('visibilitychange', sync);
+            motion.addEventListener('change', sync);
+            sync();
         },
-
-        stop: function () {
-            isRunning = false;
-            if (animFrame) {
-                cancelAnimationFrame(animFrame);
-                animFrame = null;
-            }
-        },
-
-        setCount: function (count) {
-            while (particles.length < count) particles.push(new Particle());
-            while (particles.length > count) particles.pop();
+        stop,
+        setCount(value) {
+            if (!Number.isFinite(value)) return;
+            count = Math.max(0, Math.min(70, Math.floor(value)));
+            if (canvas) sync();
         }
     };
 })();
