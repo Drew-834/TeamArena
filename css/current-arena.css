@@ -57,7 +57,7 @@
 .champion-shelf .card-score-value{color:var(--er-gold-bright)}
 .card-rank{font:13px "Segoe UI",sans-serif;color:var(--er-text-dim);margin-bottom:6px}
 .card-bg-avatar .arena-monogram{height:100%;display:grid;place-items:center;font:500 90px var(--font-heading);color:var(--er-gold);background:radial-gradient(ellipse at center,#88703b,#25213c 75%)}
-.arena-dossier{display:grid;grid-template-columns:minmax(220px,1fr) 1.65fr;max-width:1050px;margin:30px auto;padding:20px;gap:24px;--accent:#bd9a55}
+.arena-dossier{display:grid;grid-template-columns:minmax(290px,1fr) 1.42fr;max-width:1100px;margin:18px auto;padding:20px;gap:24px;--accent:#bd9a55}
 .arena-dossier.Prismatic{--accent:#abd9e6}
 .arena-dossier.Silver{--accent:#c4c7da}
 .arena-dossier.Gold{--accent:#f3ca60}
@@ -109,3 +109,94 @@ p.arena-kicker{margin:32px 0 6px}
  .arena-home{gap:12px}
  .arena-home a.elden-card{height:auto;padding:20px}
 }
+.arena-dossier.elden-card{transition:border-color .25s ease,box-shadow .25s ease}
+.arena-dossier.elden-card:hover{transform:none}
+.daily-quest,.skill-radar{min-width:0;border:1px solid #c8a94e40;background:#101016}
+.daily-quest{align-self:stretch;display:flex;flex-direction:column}
+.quest-copy{display:flex;flex-direction:column;justify-content:center;gap:0;flex:1;width:100%;padding:15px 22px 19px;text-align:left;color:var(--er-text);background:linear-gradient(135deg,#cca14e0b,transparent 65%);cursor:pointer}
+.quest-copy:hover,.quest-copy:focus-visible{outline:1px solid var(--er-gold);outline-offset:1px}
+.quest-top,.quest-row{width:100%;display:grid;align-items:center;gap:6px}
+.quest-top{grid-template-columns:1fr auto;font:500 clamp(19px,2.1vw,25px) var(--font-heading);color:var(--er-gold);padding-bottom:12px;border-bottom:1px solid #c8a94e55}
+.quest-top small{display:block;color:#b5aa90;font:13px/1.6 "Segoe UI",sans-serif}
+.quest-action{display:flex;align-items:center;gap:7px;border:1px solid #dbbb6b70;border-radius:3px;padding:9px 12px;font:600 14px "Segoe UI",sans-serif;color:#f2d387}
+.quest-row{grid-template-columns:1.3fr .8fr 1fr;font:15px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;min-height:46px;border-bottom:1px solid #ffffff10}
+.quest-row:last-child{border:0}
+.quest-row strong{text-align:right;font-size:17px;color:#edcf89}
+.quest-row small{justify-self:end;font-size:13px;color:#ff9c83}
+.quest-row.quest-focus>span:before{content:"◆";font-size:9px;color:#ed937b;margin-right:8px;vertical-align:2px}
+.daily-quest label{padding:12px;color:var(--er-gold-bright)}
+.daily-quest textarea{display:block;width:100%;margin-top:8px;background:#08080c;color:white;font:14px/1.5 "Segoe UI",sans-serif}
+.skill-radar{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px 6px;background:radial-gradient(ellipse at center,#23212c 0,#0c0c12 73%);text-align:center}
+.skill-radar svg{width:100%;max-width:406px;height:auto;overflow:visible}
+.skill-radar line,.radar-grid{stroke:#e6d6ac42;fill:none}
+.radar-goal{fill:none;stroke:#efd186;stroke-dasharray:5 4;stroke-width:1.5}
+.radar-skill{fill:#69c5bc30;stroke:#81d3c7;stroke-width:2}
+.skill-radar circle{fill:var(--tone);stroke:#14141b;stroke-width:1.5}
+.skill-radar text{font:16px "Segoe UI",sans-serif;fill:#e4ddcc}
+.skill-radar text.radar-value{font-weight:600;fill:var(--tone)}
+.radar-key{display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;font:13px "Segoe UI",sans-serif;color:#c5bba5}
+.radar-key span:first-child:before,.radar-key span:nth-child(2):before{content:"";display:inline-block;width:15px;border-top:2px solid #81d3c7;margin:0 5px 4px 0}
+.radar-key span:nth-child(2):before{border-top:2px dashed #efd186}
+.skill-radar p{color:#b5aa90;margin:12px}
+@media(max-width:950px){
+ .arena-dossier .quest-copy{padding:12px}
+ .quest-row{font-size:14px}
+ .quest-row strong{font-size:15px}
+ .quest-row small{font-size:12px}
+ .quest-row.quest-focus>span:before{display:none}
+ .quest-action{padding:8px;font-size:13px}
+}
+@media(max-width:500px){
+ .arena-current .arena-dossier{padding:8px;gap:12px;margin-top:12px}
+ .arena-dossier .advisor-crest{min-height:220px;padding:18px}
+ .arena-dossier .crest-details h1{margin:6px 0}
+ .arena-dossier p.arena-kicker{margin:18px 0 0}
+ .quest-row{grid-template-columns:1.25fr auto 1fr;min-height:42px;font-size:13px}
+ .quest-row small{text-align:right}
+ .radar-key{font-size:12px;gap:8px}
+}
+@media(min-width:1140px){
+ .arena-current .arena-dossier{max-width:1310px;grid-template-columns: .9fr 1.22fr 1fr;gap:16px;padding:16px}
+ .advisor-crest .crest-details h1{font-size:clamp(24px,2.5vw,36px)}
+ .arena-dossier .advisor-ledger{grid-column:1/-1;padding-top:0}
+ .arena-dossier .ledger-line{grid-template-columns:1.35fr 2.4fr 1fr 1fr 1fr;gap:16px;padding:10px 0;min-height:44px}
+ .ledger-line .arena-meter{grid-column:2;grid-row:1}
+ .ledger-line>:nth-child(2){grid-column:3}
+ .arena-dossier .quest-copy{padding:14px}
+ .quest-row{grid-template-columns:1.38fr .9fr 1fr;font-size:14px}
+ .quest-row small{text-align:right}
+ .skill-radar{padding-inline:4px}
+}
+@media(max-width:1139px){.skill-radar{align-self:start}}
+/* One short, skippable opening. Only transform and opacity animate. */
+.champion-opening{--metal:#e3c07d;--duration:1.5s;--turn:-38deg;--lift:18px;--zoom:.78;--aura:#ae774044;--rays:.22;--slice:0deg}
+.champion-opening.Silver{--metal:#cbddfb;--duration:1.65s;--turn:72deg;--zoom:.6;--slice:-32deg;--aura:#8ba5de4d;--rays:.33}
+.champion-opening.Gold{--metal:#ffd773;--duration:1.9s;--turn:-100deg;--lift:55px;--aura:#eba52859;--rays:.67}
+.champion-opening.Prismatic{--metal:#b4f9ff;--duration:2.2s;--turn:-156deg;--lift:0px;--zoom:1.45;--aura:#7b93dc66;--rays:.72}
+.champion-opening[open]{position:fixed;inset:0;max-width:none;max-height:none;width:100%;height:100%;padding:0;border:0;background:radial-gradient(ellipse at 50% 43%,#1a1922 0,#08080dfc 65%);color:var(--metal);overflow:hidden;animation:champion-entrance var(--duration) both}
+.champion-opening::backdrop{background:transparent}
+.champion-opening button{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:100%;color:inherit;outline:0;cursor:pointer;font-family:var(--font-heading)}
+.champion-opening small{position:absolute;bottom:4%;font-size:14px;letter-spacing:.14em;color:#ddd4ba}
+.summon-seal{position:relative;width:min(84vw,53vh,450px);aspect-ratio:1;display:grid;place-items:center;flex-shrink:0}
+.summon-seal svg,.seal-rays,.seal-portrait,.seal-flare{position:absolute}
+.summon-seal svg{width:100%;height:100%;overflow:visible}
+.seal-orbit,.seal-star{transform-box:fill-box;transform-origin:center;animation:seal-turn var(--duration) cubic-bezier(.19,.74,.2,1) both}
+.seal-star{animation-name:star-turn}
+.Standard .seal-star{display:none}
+.seal-rays{inset:-32%;background:repeating-conic-gradient(transparent 0deg 9deg,var(--metal) 10deg,transparent 11deg 15deg),radial-gradient(closest-side,var(--aura),transparent);mask-image:radial-gradient(closest-side,transparent 26%,#000 36%,transparent 100%);opacity:var(--rays);animation:seal-light var(--duration) ease-out both}
+.Prismatic .seal-rays{background:repeating-conic-gradient(transparent 0deg 6deg,#fff8 7deg,transparent 8deg 12deg),conic-gradient(#91f4fc,#c299fd,#ffb598,#faec99,#90fdd6,#9dcaff,#91f4fc)}
+.seal-portrait{width:50%;height:50%;overflow:hidden;display:grid;place-items:center;border:1px solid currentColor;border-radius:50%;background:radial-gradient(var(--aura),#101019);font-size:min(16vw,10vh,84px);box-shadow:0 0 45px var(--aura);animation:seal-rise var(--duration) both}
+.seal-portrait img{width:100%;height:100%;object-fit:cover;object-position:center 30%}
+.seal-flare{width:130%;height:2px;background:linear-gradient(90deg,transparent,currentColor,white,currentColor,transparent);box-shadow:0 0 16px var(--metal);animation:seal-flash var(--duration) both}
+.Prismatic .seal-flare:after{content:"";display:block;width:100%;height:100%;background:inherit;transform:rotate(60deg)}
+.summon-name{position:relative;display:grid;text-align:center;gap:8px;width:min(94%,900px);animation:seal-title var(--duration) both}
+.summon-name span{text-transform:uppercase;font-size:clamp(14px,2vw,20px);letter-spacing:.22em}
+.summon-name strong{font-size:clamp(26px,5vw,58px);color:#fff3d5;text-shadow:0 0 20px var(--aura);font-weight:500;line-height:1.15;overflow-wrap:anywhere}
+@keyframes champion-entrance{0%,100%{opacity:0}9%,78%{opacity:1}}
+@keyframes seal-turn{from{transform:rotate(var(--turn)) scale(.64)}to{transform:rotate(0) scale(1.04)}}
+@keyframes star-turn{from{transform:rotate(calc(-1 * var(--turn))) scale(1.5)}to{transform:rotate(0) scale(1)}}
+@keyframes seal-rise{0%,15%{opacity:0;transform:translateY(var(--lift)) scale(var(--zoom))}42%,100%{opacity:1;transform:none}}
+@keyframes seal-title{0%,24%{opacity:0;transform:translateY(14px)}44%,100%{opacity:1;transform:none}}
+@keyframes seal-flash{0%,15%{opacity:0;transform:rotate(var(--slice)) scaleX(.1)}29%{opacity:1}54%,100%{opacity:0;transform:rotate(var(--slice)) scaleX(1.35)}}
+@keyframes seal-light{0%,12%{opacity:0;transform:scale(.6) rotate(-25deg)}48%{opacity:var(--rays)}100%{opacity:0;transform:scale(1.2) rotate(15deg)}}
+@media(prefers-reduced-motion:reduce){.champion-opening[open]{display:none}}
