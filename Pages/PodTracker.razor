@@ -1,5 +1,5 @@
 @inject ArenaSession Session
-@page "/podtracker"
+@page "/podtracker/operations"
 @namespace GameScoreboard.Pages
 @using GameScoreboard.Models
 @using GameScoreboard.Services
@@ -29,6 +29,7 @@
                             @GetPrimaryPressureCaption()
                         </p>
                         <div class="mt-3">
+                            <a href="leadership" class="elden-btn text-sm">Leadership Dashboard</a>
                             <a href="performance-review" class="elden-btn elden-btn-primary text-sm">Monthly Review</a>
                         </div>
                     </div>

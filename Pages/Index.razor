@@ -76,6 +76,10 @@
 
         @if (Session.IsAdmin)
         {
+        <a href="leadership" class="elden-card elden-card-ornate md:col-span-3 p-6 text-center">
+            <h2 class="font-heading text-xl mb-1" style="color: var(--er-gold-bright);">Leadership Dashboard</h2>
+            <p class="font-body text-sm" style="color: var(--er-text-dim);">Team performance · Focus Five · KPI scorecard</p>
+        </a>
         <div id="weekly-tracker-card" @onclick='() => Navigate("/weeklytracker")'
              @onmouseover="PlayHover"
              class="elden-card md:col-span-3 p-6 cursor-pointer text-center" style="border-color: var(--er-purple);">

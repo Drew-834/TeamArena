@@ -90,6 +90,9 @@ public sealed class ArenaSession : IDisposable
     public Task<T> Query<T>(string action, object args) =>
         Send<T>("rest/v1/rpc/arena", new { action, args });
 
+    public Task<System.Text.Json.JsonElement> LeadershipReport() =>
+        Send<System.Text.Json.JsonElement>("rest/v1/rpc/leadership_report", new { });
+
     public Task<T> Manage<T>(object payload) => Send<T>("functions/v1/team-access", payload);
 
     private async Task<T> Send<T>(string url, object body)

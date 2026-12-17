@@ -50,7 +50,7 @@
     }
 
     <main class="relative z-10 @(_showTermsModal || !_isAuthenticated ? "filter blur-sm pointer-events-none" : "") transition-all duration-300">
-        <div class="elden-route-stage @(_isAuthenticated ? "is-authenticated" : "") @(_isRouteTransitionActive ? "is-transitioning" : "")" @key="_routeKey">
+        <div class="elden-route-stage @(_isAuthenticated ? "is-authenticated" : "") @(_isRouteTransitionActive ? "is-transitioning" : "")" @key="StageKey">
             @if (_isAuthenticated) { @Body }
         </div>
     </main>
@@ -131,6 +131,12 @@
     private string _contextNavLabel = "Home";
     private string _contextNavTarget = "/";
     private string _routeKey = "route-initial";
+
+    // The router renders before LocationChanged updates _routeKey. Keep a single
+    // leadership instance across those two renders and fetch the report once.
+    private string StageKey => NavigationManager.ToBaseRelativePath(NavigationManager.Uri)
+        .Split('?', '#')[0].Trim('/').ToLowerInvariant() is "leadership" or "podtracker"
+            ? "leadership" : _routeKey;
 
     private bool IsReviewRoute(string location) =>
         NavigationManager.ToBaseRelativePath(location).Split('?', '#')[0].Trim('/').Split('/')[0]
@@ -317,9 +323,16 @@
                 _contextNavLabel = segments.Length > 1 ? "Back to Teams" : "Back to Home";
                 _contextNavTarget = segments.Length > 1 ? "/pods" : "/";
                 break;
-            case "podtracker":
-                _currentChamberTitle = "Leader Dashboard";
+            case "podtracker" when segments.Length > 1:
+                _currentChamberTitle = "Pod Tracker";
                 _currentRouteDescriptor = "Tracker Command";
+                _contextNavLabel = "Leadership";
+                _contextNavTarget = "/leadership";
+                break;
+            case "leadership":
+            case "podtracker":
+                _currentChamberTitle = "Leadership Dashboard";
+                _currentRouteDescriptor = "Team performance";
                 _contextNavLabel = "Back to Teams";
                 _contextNavTarget = "/pods";
                 break;
@@ -327,7 +340,7 @@
                 _currentChamberTitle = "Performance Review";
                 _currentRouteDescriptor = "Monthly Verdict";
                 _contextNavLabel = "Back to Tracker";
-                _contextNavTarget = "/podtracker";
+                _contextNavTarget = "/podtracker/operations";
                 break;
             case "character":
                 _currentChamberTitle = "Champion Ledger";
