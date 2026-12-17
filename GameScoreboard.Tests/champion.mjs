@@ -48,7 +48,7 @@ for(const phone of [false,true]){
   }
   const dialog=page.locator('.champion-opening')
   const quest=page.locator('.quest-copy')
-  const radar=page.locator('.skill-radar circle')
+  const radar=page.locator('.skill-radar .radar-orb')
   const fits=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1 &&
     [...document.querySelectorAll('.quest-row,.quest-top,.ledger-line')].every(el=>el.scrollWidth<=el.clientWidth+2)))
   try {
@@ -59,6 +59,24 @@ for(const phone of [false,true]){
     await page.locator('.advisor-ledger').scrollIntoViewIfNeeded()
     assert(await page.locator('.advisor-ledger').evaluate(el=>el.getBoundingClientRect().top < innerHeight))
     assert.equal(await radar.count(),7)
+    assert.equal(await page.locator('.radar-rim circle').count(),2)
+    const values=page.locator('.radar-value').first()
+    const expectOpacity=opacity=>page.waitForFunction(expected=>
+      getComputedStyle(document.querySelector('.radar-value')).opacity===expected,opacity,{timeout:2000})
+    const toggle=page.getByRole('button',{name:'Values',exact:true})
+    await expectOpacity('0')
+    if(phone)await toggle.tap()
+    else {
+      await page.locator('.skill-radar svg').hover()
+      await expectOpacity('1')
+      await page.mouse.move(1,1)
+      await expectOpacity('0')
+      await toggle.press('Enter')
+    }
+    await expectOpacity('1')
+    assert.equal(await values.textContent(),'12%')
+    await toggle.click()
+    await expectOpacity('0')
     // BP meets goal, PM is half way. Check each radius from the chart center.
     const radius=i=>radar.nth(i).evaluate(el=>Math.round(Math.hypot(el.cx.baseVal.value-190,el.cy.baseVal.value-156)))
     assert.equal(await radius(2),80)

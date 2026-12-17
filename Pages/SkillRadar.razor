@@ -1,10 +1,20 @@
 @using System.Globalization
 
-<section class="skill-radar">
+<section class="skill-radar @(_values ? "show-results" : "")">
     <h2>Skills</h2>
     @if (_axes.Length >= 3)
     {
-        <svg viewBox="0 0 380 312" role="img" aria-label="Skills compared with goals. The dashed ring marks goal. The outer ring is 125 percent.">
+        <svg viewBox="0 0 380 320" role="img" aria-label="Skills compared with goals. The dashed ring marks goal. The outer ring is 125 percent.">
+            <defs>
+                <radialGradient id="@_fill">
+                    <stop offset="0" stop-color="#e8d282" stop-opacity=".32" />
+                    <stop offset="1" stop-color="#c8a94e" stop-opacity=".07" />
+                </radialGradient>
+            </defs>
+            <g class="radar-rim">
+                <circle cx="190" cy="156" r="108" />
+                <circle cx="190" cy="156" r="112" stroke-dasharray="1 4" stroke-width="3" />
+            </g>
             @foreach (var radius in new[] { 20, 40, 60, 80, 100 })
             {
                 <polygon class="@(radius == 80 ? "radar-goal" : "radar-grid")" points="@Points(_ => radius)" />
@@ -13,19 +23,25 @@
             {
                 <line x1="190" y1="156" x2="@X(i,100)" y2="@Y(i,100)" />
             }
-            <polygon class="radar-skill" points="@Points(Radius)" />
+            <polygon class="radar-skill" fill="@($"url(#{_fill})")" points="@Points(Radius)" />
+            <circle class="radar-hub" cx="190" cy="156" r="2.5" />
             @for (int i = 0; i < _axes.Length; i++)
             {
                 var k = _axes[i];
                 <g class="@k.Tone">
                     <title>@k.Label · @k.Display · Goal @k.Goal</title>
-                    <circle cx="@X(i, Radius(k))" cy="@Y(i, Radius(k))" r="4.5" />
-                    <text x="@X(i,146)" y="@Y(i,130)" text-anchor="middle">@k.Short</text>
-                    <text class="radar-value" x="@X(i,146)" y="@Y(i,130)" dy="18" text-anchor="middle">@k.Display</text>
+                    <circle class="radar-orb" cx="@X(i, Radius(k))" cy="@Y(i, Radius(k))" r="4.2" />
+                    <text class="radar-label" x="@X(i,151)" y="@Y(i,135)" text-anchor="middle">@k.Short</text>
+                    <text class="radar-value" x="@X(i,151)" y="@Y(i,135)" dy="19" text-anchor="middle">@k.Display</text>
                 </g>
             }
         </svg>
-        <div class="radar-key"><span>Result</span><span>Goal</span><span>Outer limit 125%</span></div>
+        <div class="radar-key">
+            <span>Result</span><span>Goal</span><span>Max 125%</span>
+            <button type="button" aria-pressed="@(_values ? "true" : "false")" @onclick="() => _values = !_values">
+                Values
+            </button>
+        </div>
     }
     else
     {
@@ -35,6 +51,8 @@
 
 @code {
     [Parameter, EditorRequired] public ArenaMetric[] Stats { get; set; } = [];
+    private readonly string _fill = $"radar-{Guid.NewGuid():N}";
+    private bool _values;
     private ArenaMetric[] _axes = [];
 
     protected override void OnParametersSet() =>
