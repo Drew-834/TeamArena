@@ -6,3 +6,12 @@
     .leadership-tools h1 { width: 100%; }
     .leadership-tools { justify-content: space-between; }
 }
+
+.archive-links { font: 13px/1.4 "Segoe UI",sans-serif; color: var(--er-text-dim); }
+.archive-links summary { cursor: pointer; padding: 7px; }
+.archive-links div { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 6px; }
+.archive-links a { color: var(--er-gold-bright); text-decoration: underline; }
+@media (max-width: 640px) {
+    .leadership-tools h1 { width:auto; font-size:15px; }
+    .archive-links { font-size:12px; }
+}

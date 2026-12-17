@@ -1,7 +1,7 @@
 {
   "mainAssemblyName": "GameScoreboard",
   "resources": {
-    "hash": "sha256-ES1FO2zjFT30Vy71nhUT/XCOXQrHuWbRaDsr3/TZt/A=",
+    "hash": "sha256-KAOH8qOa3Og3J5CeEBCRcupohYOKaGJ412dDPU9i5Pk=",
     "jsModuleNative": {
       "dotnet.native.js": "sha256-Uc+HxggmSGuU1CkPjbVFhBiqRQ6cUsH1lnQ1keONjkE="
     },
@@ -209,7 +209,7 @@
       "mscorlib.wasm": "sha256-BwwiZv51EZcVqisMJc1DLi14/KtuQ+T92TRI3aSQSZI=",
       "netstandard.wasm": "sha256-nei9gQg2pNwzsInwOMkqIAySEEnqRhvUZVRP9E3M29E=",
       "System.Private.CoreLib.wasm": "sha256-9am4eZ/UHfCCmRF1NQb6i404zXkQwPchwoZc3O0jKrE=",
-      "GameScoreboard.wasm": "sha256-7oCbPf/Uafu/qKy11JkDhfNl9y4e7vu4q/0DNYgbAtk="
+      "GameScoreboard.wasm": "sha256-Hdy5qn3jqjDU1BQ8wfQWnAS9Z52JmMlDbCzmytE/SKk="
     }
   },
   "debugLevel": 0,

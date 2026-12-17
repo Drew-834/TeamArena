@@ -1,5 +1,5 @@
 // The source packet arrives only from the authenticated leadership RPC.
-// All changes work on in-memory copies. No report or token goes into browser storage.
+// Only the active report syncs. Imports and historical comparisons are tab-local.
 const instances = new WeakMap();
 export function unmount(host) {
   const state = instances.get(host);
@@ -8,6 +8,9 @@ export function unmount(host) {
     host.shadowRoot?.replaceChildren();
     instances.delete(host);
   }
+}
+export function showRoster(host) {
+  instances.get(host)?.search?.();
 }
 export function canLeave(host) {
   return !instances.get(host)?.dirty?.() ||
@@ -29,15 +32,15 @@ function historyRows(rows) {
   }).sort((a,b)=>a.team-b.team||a.former.localeCompare(b.former)||Number(a.rph==null)-Number(b.rph==null)||a.name.localeCompare(b.name));
 }
 
-export async function mount(host,packet) {
+export async function mount(host,packet,bridge,owner) {
   unmount(host);
   const shadow=host.shadowRoot||host.attachShadow({mode:'open'});
-  const state={events:new AbortController()};
+  const state={events:new AbortController(),bridge,owner,sharedKey:'report-'+packet.current.date};
   instances.set(host,state);
   try {
     const css=document.createElement('link');
     css.rel='stylesheet';
-    css.href=new URL('../css/leadership.css',import.meta.url).href;
+    css.href=new URL('../css/leadership.css?v=2',import.meta.url).href;
     await new Promise((resolve,reject)=>{
       css.onload=resolve;
       css.onerror=()=>reject(Error('Dashboard stylesheet unavailable'));
@@ -54,7 +57,7 @@ export async function mount(host,packet) {
 function render(shadow,state,packet) {
   const shell=document.createElement('div');
   shell.className='leadership-view';
-  shell.innerHTML="\n<div id=\"arena-leadership\">\n  <div class=\"review-views\" aria-label=\"Leadership views\">\n    <section data-variant=\"Teams\" aria-label=\"Teams\"><div class=\"ta-stage\" aria-label=\"Teams\"></div></section>\n    <section data-variant=\"Focus Five\" aria-label=\"Focus Five\" hidden><div class=\"ta-stage\" aria-label=\"Focus Five\"></div></section>\n    <section data-variant=\"Scorecard\" aria-label=\"Scorecard\" hidden><div class=\"ta-stage\" aria-label=\"Scorecard\"></div></section>\n    <section data-variant=\"Impact\" aria-label=\"Impact\" hidden><div class=\"ta-stage\" aria-label=\"Impact\"></div></section>\n    <section data-variant=\"Coaching\" aria-label=\"Coaching\" hidden><div class=\"ta-stage\" aria-label=\"Coaching\"></div></section>\n  </div>\n</div>\n<footer>Edits stay in this tab. Save a copy in Roster to keep them.</footer>\n<input hidden type=\"file\" id=\"load-teamarena\" accept=\".json,.csv,application/json,text/csv\">\n";
+  shell.innerHTML="\n<div id=\"arena-leadership\">\n  <div class=\"review-views\" aria-label=\"Leadership views\">\n    <section data-variant=\"Teams\" aria-label=\"Teams\"><div class=\"ta-stage\" aria-label=\"Teams\"></div></section>\n    <section data-variant=\"Focus Five\" aria-label=\"Focus Five\" hidden><div class=\"ta-stage\" aria-label=\"Focus Five\"></div></section>\n    <section data-variant=\"Scorecard\" aria-label=\"Scorecard\" hidden><div class=\"ta-stage\" aria-label=\"Scorecard\"></div></section>\n    <section data-variant=\"Impact\" aria-label=\"Impact\" hidden><div class=\"ta-stage\" aria-label=\"Impact\"></div></section>\n    <section data-variant=\"Coaching\" aria-label=\"Coaching\" hidden><div class=\"ta-stage\" aria-label=\"Coaching\"></div></section>\n  </div>\n</div>\n\n<input hidden type=\"file\" id=\"load-teamarena\" accept=\".json,.csv,application/json,text/csv\">\n";
   shadow.append(shell);
   const root=shadow.getElementById('arena-leadership');
 
@@ -915,7 +918,7 @@ function render(shadow,state,packet) {
     return all?`<details class="job-groups"><summary class="cursor-interaction">Group by job · ${all}</summary>${origins()}</details>`:'';
   }
   function boardTools(s){
-    if(!hasStore()||!boardIndex.size)return '';
+    if(workspace===state.sharedKey||!hasStore()||!boardIndex.size)return '';
     const {review,fixed}=boardSuggestions();
     const more=fixed.length?`<div class="board-reuse"><span>Whiteboard · ${fixed.length} unassigned matches</span>${ctl('placeBoard','','Place matches',null,'link')}</div>`:'';
     if(!review.length)return more;
@@ -1025,7 +1028,7 @@ function render(shadow,state,packet) {
     const prev=pack();
     apply();recalculate();
     const h=trail();if(h.length>39)h.shift();h.push(prev);
-    picks.clear();note=message;
+    picks.clear();note=message;state.mark?.();
     refreshViews();remember(s);
   }
   function move(s,ids,dest){
@@ -1065,6 +1068,7 @@ function render(shadow,state,packet) {
     const feedback=note&&(s.screen!=='edit'&&s.screen!=='add'&&s.screen!=='tracker'&&!s.goals)?`<div class="feedback" role="status"><span>${esc(note)}</span>${trail().length?ctl('undo','','Undo','undo','link'):''}</div>`:'';
     stage.innerHTML=header(s)+`<div class="inner">${feedback}${body}</div>`;
     if(s.screen==='roster'||s.screen==='team')filterPeople(s);
+    state.show?.();
   }
   function tierPreview(s,tier){
     const preferred=people[{Prismatic:18,Gold:15,Silver:1}[tier]];
@@ -1167,7 +1171,7 @@ function render(shadow,state,packet) {
         const ids=formerIds(id),all=ids.every(i=>picks.has(i));
         ids.forEach(i=>all?picks.delete(i):picks.add(i));break;
       }
-      case 'undo':if(trail().length){restore(trail().pop());note='Change undone';refreshViews();remember(s);}return;
+      case 'undo':if(trail().length){restore(trail().pop());note='Change undone';state.mark?.();refreshViews();remember(s);}return;
       case 'remove':move(s,[id],4);return;
       case 'off':el.closest('form').elements.team.value='4';save(el.closest('form'));return;
       case 'pick':if(picks.has(id))picks.delete(id);else picks.add(id);break;
@@ -1494,7 +1498,7 @@ function render(shadow,state,packet) {
   const savedReports=new Map();
   const reportKeys=()=>Object.keys(bags).filter(k=>k.startsWith('report-'));
   function sheetName(key,full=false){
-    if(key==='demo')return full?'May 3, 2026':'May 3';
+    if(key==='demo')return full?'Archive · May 3, 2026':'May archive';
     if(key==='work')return 'Your roster';
     if(!Object.hasOwn(bags,key))return 'Tracker';
     const at=key.split('/')[0].slice(7),j=key.split('/')[1];
@@ -1711,7 +1715,7 @@ function render(shadow,state,packet) {
     finally{input.disabled=false;input.value='';}
   }
   function remember(){}
-  // No background sync or device storage. Warn if the editable roster is newer than its last copy.
+  // Protect unsaved local work separately from the shared revision.
   let savedWork=JSON.stringify(bags.work),savedSample=JSON.stringify(sample);
   const sheet=key=>key===workspace?pack():bags[key];
   const workPending=()=>JSON.stringify(sheet('work'))!==savedWork;
@@ -1722,12 +1726,13 @@ function render(shadow,state,packet) {
   const reportPending=key=>JSON.stringify(sheet(key))!==savedReports.get(key);
   const currentDirty=()=>workspace==='demo'?personalSample():workspace==='work'?workPending():reportPending(workspace);
   function fileNotice(local){
+    if(workspace===state.sharedKey)return sheetName(workspace,true)+' · Shared roster';
     if(workspace.startsWith('report-'))return sheetName(workspace,true)+(currentDirty()?' · <strong>Unsaved report</strong>':' · This tab');
     if(local)return workPending()?'<strong>Unsaved changes</strong> · Save a copy before closing.':'Your roster · Stored in this tab';
     return personalSample()?'<strong>Unsaved May 3 changes</strong>':workPending()?'Your roster has unsaved changes.':'May 3, 2026 · Original roster';
   }
   root.addEventListener('input',e=>{const form=e.target.closest('form');if(form)form.dataset.modified='true';});
-  state.dirty=()=>Boolean(workPending()||personalSample()||reportKeys().some(reportPending)||
+  state.dirty=()=>Boolean(state.hasPending?.()||workPending()||personalSample()||reportKeys().some(key=>key!==state.sharedKey&&reportPending(key))||
     root.querySelector('section[data-variant]:not([hidden]) form[data-modified]'));
   window.addEventListener('beforeunload',event=>{
     if(state.dirty()){event.preventDefault();event.returnValue=true;}
@@ -1856,4 +1861,171 @@ function render(shadow,state,packet) {
     note='';
   }else refreshViews();
   selectView(0);
+  // The active report is shared. History and explicitly imported files stay local.
+  const shared=state.sharedKey, original=pack(), signal=state.events.signal;
+  let revision=packet.revision, queued=false, writing=false, polling=false;
+  let pending=null, conflict=false, timer, failures=0, failed=false, restoring=false;
+  const bar=document.createElement('div');
+  bar.className='sync-strip';
+  bar.innerHTML=`<span role="status" aria-live="polite"></span>
+    <button type="button" class="retry" hidden>Retry</button>
+    <button type="button" class="export-pending" hidden>Save my copy</button>
+    <button type="button" class="reload" hidden>Load shared version</button>
+    <button type="button" class="versions" hidden>Backups</button>`;
+  shell.prepend(bar);
+  const status=bar.querySelector('span'), retry=bar.querySelector('.retry');
+  const backups=bar.querySelector('.versions'), reload=bar.querySelector('.reload');
+  const download=bar.querySelector('.export-pending');
+  const dialog=document.createElement('dialog');
+  dialog.className='backup-list';
+  dialog.setAttribute('aria-label','Restore a backup');
+  shell.append(dialog);
+  const rpc=(action,extra={})=>state.bridge.invokeMethodAsync('SyncLeadership',action,{date:preferred.date,revision,...extra});
+  const localEdits=()=>queued||Boolean(pending)||writing||conflict;
+  const isEditing=()=>Boolean(picks.size||drag||pressed||root.querySelector('section:not([hidden])[data-variant] form')||
+    shadow.activeElement?.matches('input,textarea,select'));
+  function show(){
+    const current=workspace===shared;
+    bar.classList.toggle('sync-warning',conflict||failed);
+    status.textContent=conflict?'Another leader saved changes. Your edits are still here.':
+      failed?(localEdits()?'Not saved · Check connection and retry':'Cannot check for updates'):
+      restoring?'Restoring…':localEdits()?'Saving…':!current?'Local copy · Edits stay in this tab':
+      'Shared · '+(revision?'Saved · v'+revision:'Autosave on');
+    retry.hidden=!failed||conflict;
+    download.hidden=!(conflict||failed&&localEdits());
+    reload.hidden=!conflict;
+    backups.hidden=!state.owner||!current;
+    backups.disabled=restoring||localEdits()||isEditing();
+  }
+  function applyShared(next,clearUndo=true){
+    const incoming=next.document??original;
+    if(workspace===shared){
+      restore(incoming);
+      bags[shared]=pack();
+      if(clearUndo){picks.clear();changes[shared]=[];note='';}
+      for(const view of views){
+        if(!people[view.player]){view.screen='home';view.stack=[];view.player=0;}
+        view.selected=view.selected.filter(id=>people[id]);
+      }
+      refreshViews();
+    }else{
+      bags[shared]=incoming;
+      changes[shared]=[];
+    }
+    revision=next.revision;
+    savedReports.set(shared,JSON.stringify(bags[shared]));
+  }
+  async function flush(){
+    clearTimeout(timer);
+    if(signal.aborted||writing||conflict||restoring||(!queued&&!pending))return;
+    writing=true;failed=false;
+    if(!pending){
+      pending={revision,request:crypto.randomUUID(),document:sheet(shared)};
+      queued=false;
+    }
+    show();
+    try{
+      const result=await rpc('save',pending);
+      if(signal.aborted)return;
+      if(result.conflict){conflict=true;return;}
+      if(!result.accepted||result.revision!==pending.revision+1)throw Error('Unconfirmed save');
+      revision=result.revision;
+      savedReports.set(shared,JSON.stringify(pending.document));
+      pending=null;failures=0;
+    }catch{
+      failed=true;failures++;
+    }finally{
+      writing=false;show();
+      if(!signal.aborted&&!conflict&&(queued||pending)&&failures<5)
+        timer=setTimeout(flush,failed?1000*2**failures:0);
+    }
+  }
+  function changed(){
+    if(workspace!==shared)return;
+    queued=true;show();
+    if(!writing&&!conflict){clearTimeout(timer);timer=setTimeout(flush,150);}
+  }
+  async function poll(){
+    if(signal.aborted||document.hidden||polling||restoring||conflict||dialog.open)return;
+    if(localEdits()){if(failed)flush();return;}
+    if(workspace!==shared||isEditing())return;
+    polling=true;
+    const start=revision;
+    try{
+      const next=await rpc('poll');
+      if(signal.aborted||start!==revision||localEdits()||isEditing()||restoring||dialog.open)return;
+      if(next.revision>revision)applyShared(next);
+      failed=false;
+    }catch{if(!localEdits())failed=true;}
+    finally{polling=false;show();}
+  }
+  download.onclick=()=>saveFile(JSON.stringify(sheet(shared),null,2),'TeamArena-unsynced-'+preferred.date+'.json','application/json');
+  reload.onclick=async()=>{
+    if(isEditing()){alert('Finish editing or clear your selection before reloading.');return;}
+    if(!confirm('Replace your unsaved changes with the latest shared report? Save your copy first to keep them.'))return;
+    try{
+      shell.inert=true;
+      const latest=await rpc('poll',{revision:-1});
+      if(signal.aborted)return;
+      applyShared(latest);
+      pending=null;queued=false;failed=false;conflict=false;failures=0;
+    }catch{alert('Could not load the shared report. Your changes are still here.');}
+    finally{shell.inert=false;show();}
+  };
+  retry.onclick=()=>{failures=0;localEdits()?flush():poll();};
+  const resume=()=>{if(!document.hidden)poll();};
+  window.addEventListener('online',resume,{signal});
+  window.addEventListener('focus',resume,{signal});
+  document.addEventListener('visibilitychange',resume,{signal});
+  const watch=setInterval(poll,20000);
+  signal.addEventListener('abort',()=>{clearInterval(watch);clearTimeout(timer);},{once:true});
+
+  async function listVersions(before=null){
+    if(!state.owner||localEdits()||restoring||workspace!==shared||isEditing())return;
+    if(!dialog.open)dialog.showModal();
+    dialog.innerHTML='<h2>Backups</h2><p>Loading…</p><button class="dismiss">Close</button>';
+    dialog.querySelector('.dismiss').onclick=()=>dialog.close();
+    try{
+      const result=await rpc('versions',{before});
+      if(signal.aborted||!dialog.open)return;
+      if(result.revision!==revision){dialog.close();await poll();return;}
+      const option=(id,label)=>`<button data-restore="${id}" ${id===revision?'disabled':''}>${label} ${id===revision?'· Current':''}</button>`;
+      const rows=map(result.items,item=>option(item.revision,'v'+item.revision+' · '+new Date(item.saved_at).toLocaleString()+
+        (item.restored_from==null?'':' · from v'+item.restored_from)));
+      dialog.innerHTML=`<h2>Backups</h2><p>Restoring changes the report for every leader. The current version stays available.</p>
+        <div>${rows}${option(0,'Original · '+showDate(preferred.date,true))}</div>
+        ${result.items.length===30?'<button class="older">Older versions</button>':''}
+        <button class="dismiss">Close</button>`;
+      dialog.querySelector('.dismiss').onclick=()=>dialog.close();
+      dialog.querySelector('.older')?.addEventListener('click',()=>listVersions(result.items.at(-1).revision));
+      dialog.querySelectorAll('[data-restore]').forEach(el=>el.onclick=()=>restoreVersion(Number(el.dataset.restore)));
+    }catch{dialog.querySelector('p').textContent='Unable to load backups. Please retry.';}
+  }
+  async function restoreVersion(target){
+    if(localEdits()||restoring||!confirm('Restore '+(target?'version '+target:'the original report')+' for all leaders?'))return;
+    restoring=true;root.inert=true;dialog.close();show();
+    try{
+      const result=await rpc('restore',{target,request:crypto.randomUUID()});
+      if(signal.aborted)return;
+      if(result.conflict)alert('A newer version was saved. Review it before restoring.');
+      if(result.accepted||result.conflict)applyShared(result);
+      else throw Error('Restore not confirmed');
+      failed=false;
+    }catch{failed=true;alert('Restore could not be confirmed. Refresh to check the shared version.');}
+    finally{restoring=false;root.inert=false;show();}
+  }
+  backups.onclick=()=>listVersions();
+  state.hasPending=()=>localEdits()||restoring;
+  state.search=()=>{
+    const s=views[stages.findIndex(el=>!el.parentElement.hidden)];
+    if(!s||dialog.open||restoring)return;
+    if(root.querySelector('section[data-variant]:not([hidden]) form[data-modified]')&&!confirm('Discard the unfinished form and open the roster?'))return;
+    s.scope='all';s.query='';picks.clear();go(s,'roster');paint(s);
+    const input=stages[s.idx].querySelector('[data-filter=name]');
+    input?.focus();input?.scrollIntoView({block:'center'});
+  };
+  state.mark=changed;
+  state.show=show;
+  if(packet.document)applyShared(packet);
+  show();
 }
