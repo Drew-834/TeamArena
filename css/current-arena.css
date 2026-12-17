@@ -126,17 +126,34 @@ p.arena-kicker{margin:32px 0 6px}
 .quest-row.quest-focus>span:before{content:"◆";font-size:9px;color:#ed937b;margin-right:8px;vertical-align:2px}
 .daily-quest label{padding:12px;color:var(--er-gold-bright)}
 .daily-quest textarea{display:block;width:100%;margin-top:8px;background:#08080c;color:white;font:14px/1.5 "Segoe UI",sans-serif}
-.skill-radar{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px 6px;background:radial-gradient(ellipse at center,#23212c 0,#0c0c12 73%);text-align:center}
+.skill-radar{
+ scroll-margin-top:125px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+ padding:18px 6px;text-align:center;border-color:var(--er-border-gold);
+ background:radial-gradient(ellipse at center,#211e17 0,#100f11 48%,#0c0c12 78%)
+}
 .skill-radar svg{width:100%;max-width:406px;height:auto;overflow:visible}
-.skill-radar line,.radar-grid{stroke:#e6d6ac42;fill:none}
-.radar-goal{fill:none;stroke:#efd186;stroke-dasharray:5 4;stroke-width:1.5}
-.radar-skill{fill:#69c5bc30;stroke:#81d3c7;stroke-width:2}
-.skill-radar circle{fill:var(--tone);stroke:#14141b;stroke-width:1.5}
-.skill-radar text{font:16px "Segoe UI",sans-serif;fill:#e4ddcc}
-.skill-radar text.radar-value{font-weight:600;fill:var(--tone)}
-.radar-key{display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;font:13px "Segoe UI",sans-serif;color:#c5bba5}
-.radar-key span:first-child:before,.radar-key span:nth-child(2):before{content:"";display:inline-block;width:15px;border-top:2px solid #81d3c7;margin:0 5px 4px 0}
-.radar-key span:nth-child(2):before{border-top:2px dashed #efd186}
+.radar-rim,.skill-radar line,.radar-grid{fill:none;stroke:var(--er-gold);stroke-opacity:.27;stroke-width:.85}
+.radar-rim{stroke-opacity:.41;stroke-width:1}
+.radar-goal{fill:none;stroke:#efe0b4;stroke-dasharray:5 4;stroke-width:1.35;stroke-opacity:.85}
+.radar-skill{stroke:var(--er-gold);stroke-width:2;stroke-linejoin:round;filter:drop-shadow(0 0 3px #e4b33888)}
+.radar-hub{fill:var(--er-gold-bright);opacity:.55}
+.radar-orb{fill:#d4af47;stroke:#ffebb0;stroke-width:1.4;filter:drop-shadow(0 0 3px #ffca4f)}
+.radar-label{font:500 18px var(--font-body);fill:#e3c879;dominant-baseline:middle}
+.radar-value{font:600 15px "Segoe UI",sans-serif;fill:var(--tone);opacity:0}
+.skill-radar.show-results .radar-value{opacity:1}
+@media(hover:hover) and (pointer:fine){
+ .skill-radar svg:hover .radar-value{opacity:1}
+}
+@media(prefers-reduced-motion:no-preference){
+ .radar-value{transition:opacity .16s}
+ .skill-radar svg:hover .radar-orb,.skill-radar.show-results .radar-orb{animation:radar-glimmer 1.4s ease-in-out}
+}
+@keyframes radar-glimmer{50%{fill:#fff5c8;stroke-width:2.6}}
+.radar-key{display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;font:15px var(--font-body);color:#c5bba5}
+.radar-key span:first-child:before,.radar-key span:nth-child(2):before{content:"";display:inline-block;width:15px;border-top:2px solid var(--er-gold);margin:0 5px 4px 0}
+.radar-key span:nth-child(2):before{border-top:2px dashed #efe0b4}
+.radar-key button{padding:6px 10px;border:1px solid var(--er-border-gold);border-radius:3px;color:var(--er-gold-bright);font:inherit}
+.radar-key button:is(:hover,:focus-visible,[aria-pressed=true]){background:#c8a94e1c;border-color:var(--er-gold)}
 .skill-radar p{color:#b5aa90;margin:12px}
 @media(max-width:950px){
  .arena-dossier .quest-copy{padding:12px}
@@ -153,7 +170,7 @@ p.arena-kicker{margin:32px 0 6px}
  .arena-dossier p.arena-kicker{margin:18px 0 0}
  .quest-row{grid-template-columns:1.25fr auto 1fr;min-height:42px;font-size:13px}
  .quest-row small{text-align:right}
- .radar-key{font-size:12px;gap:8px}
+ .radar-key{font-size:14px;gap:8px}
 }
 @media(min-width:1140px){
  .arena-current .arena-dossier{max-width:1310px;grid-template-columns: .9fr 1.22fr 1fr;gap:16px;padding:16px}
