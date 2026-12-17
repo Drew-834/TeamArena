@@ -1,0 +1,114 @@
+@inject ArenaSession Session
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IDisposable
+
+<section class="elden-panel signup-review">
+    <div class="signup-heading">
+        <h2>Advisor signups (@requests.Length)</h2>
+        <button class="elden-btn" disabled="@busy" @onclick='()=>Run("list")'>Refresh</button>
+    </div>
+    @if(ready)
+    {
+        <div class="signup-actions">
+            <button type="button" class="elden-btn elden-btn-primary" @onclick="Copy">Copy signup link</button>
+            <button type="button" class="elden-btn" @onclick="()=>rotate=!rotate">Rotate link</button>
+        </div>
+        <p>Share this link privately with store advisors. Check the username with the advisor before approving.</p>
+        @if(manual){ <input class="elden-input w-full" value="@url" readonly aria-label="Private signup link" /> }
+        @if(rotate)
+        {
+            <p>Replace the link? Existing accounts and submitted requests will be kept. Unfinished signups will need the new link.</p>
+            <div class="signup-actions">
+                <button class="elden-btn" disabled="@busy" @onclick='()=>Run("rotate")'>Replace link</button>
+                <button class="elden-btn" @onclick="()=>rotate=false">Cancel</button>
+            </div>
+        }
+    }
+    @if(message!=""){<p role="status">@message</p>}
+    @foreach(var person in requests)
+    {
+        <article @key="person.Request">
+            <h3>@person.Name</h3>
+            <p>Username <strong>@person.Username</strong></p>
+            <p>@(person.Team==null?"Card changed · ask them to select again":person.Team+" · "+person.Department)</p>
+            @if(confirm==person.Request)
+            {
+                <p>@(approve?"Approve":"Decline") @person.Username for @person.Name?</p>
+                <div class="signup-actions">
+                    <button class="elden-btn elden-btn-primary" disabled="@busy" @onclick='()=>Run(approve?"approve":"decline",person.Request)'>Confirm</button>
+                    <button class="elden-btn" @onclick="()=>confirm=null">Cancel</button>
+                </div>
+            }
+            else
+            {
+                <div class="signup-actions">
+                    <button class="elden-btn elden-btn-primary" disabled="@(busy||person.Team==null)" @onclick="()=>Select(person,true)">Approve</button>
+                    <button class="elden-btn" disabled="@busy" @onclick="()=>Select(person,false)">Decline</button>
+                </div>
+            }
+        </article>
+    }
+</section>
+
+@code {
+    [Parameter] public EventCallback OnApproved {get;set;}
+    private record Entry(string Request,string Username,string Name,string? Team,string? Department);
+    private record Review(Entry[] Requests,string Key,string? Outcome);
+    private Entry[] requests=[];
+    private bool ready,busy,approve,manual,rotate;
+    private string? confirm;
+    private string message="",url="";
+    private readonly CancellationTokenSource stop=new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Run("list");
+        if(!stop.IsCancellationRequested)_=Poll(stop.Token);
+    }
+    private async Task Poll(CancellationToken token)
+    {
+        using var timer=new PeriodicTimer(TimeSpan.FromSeconds(25));
+        try
+        {
+            while(await timer.WaitForNextTickAsync(token)){
+                if(busy || confirm!=null || rotate)continue;
+                await InvokeAsync(async ()=>{await Run("list",quiet:true);if(!token.IsCancellationRequested)StateHasChanged();});
+            }
+        }
+        catch(OperationCanceledException){}
+    }
+    private void Select(Entry entry,bool allow){approve=allow;confirm=entry.Request;message="";}
+    private async Task Copy()
+    {
+        manual=!await JS.InvokeAsync<bool>("eldenWriteClipboard",url);
+        message=manual?"Select and copy the private link above.":"Signup link copied.";
+    }
+    private async Task Run(string action,string? request=null,bool quiet=false)
+    {
+        if(busy||!Session.IsOwner)return;
+        busy=true;
+        if(!quiet){message="";manual=false;}
+        try
+        {
+            var reply=await Session.Review<Review>(action,new {request});
+            if(stop.IsCancellationRequested)return;
+            requests=reply.Requests;
+            url=Nav.BaseUri+"#join="+reply.Key;
+            ready=true;
+            if(!quiet){
+                confirm=null;rotate=false;
+                message=action=="rotate"?"Link replaced. Copy the new link to share it.":reply.Outcome switch {
+                    "approved"=>"Approved. Their card and advisor access are ready.",
+                    "declined"=>"Request declined.",
+                    "conflict"=>"Card changed or already linked. No access granted.",
+                    _=>""
+                };
+            }
+            if(reply.Outcome=="approved")await OnApproved.InvokeAsync();
+        }
+        catch {message="Could not update requests. Refresh to check their status.";}
+        finally {busy=false;}
+    }
+    public void Dispose(){stop.Cancel();stop.Dispose();}
+}

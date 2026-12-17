@@ -17,7 +17,7 @@
 
     @if (_ready && !_isAuthenticated)
     {
-        <ArenaLogin OnReady="OpenArena" />
+        <ArenaLogin OnReady="OpenArena" JoinKey="@_joinKey" />
     }
 
     @if (_isAuthenticated)
@@ -123,6 +123,7 @@
     private bool ShowDashboard => Session.IsAdmin &&
         Route.Split('/')[0] is "leadership" or "podtracker" or "weeklytracker" or "performance-review" or "archived-trackers";
 
+    private string? _joinKey;
     private bool _ready;
     private bool _isAuthenticated => Session.Approved;
     private void Revoke()
@@ -197,6 +198,8 @@
     {
         if (firstRender)
         {
+            try { _joinKey = await JSRuntime.InvokeAsync<string?>("takeArenaInvite"); }
+            catch (JSException) { /* A cached shell can still sign in normally. */ }
             await JSRuntime.InvokeVoidAsync("eldenParticles.init", "elden-particles-canvas");
 
             try

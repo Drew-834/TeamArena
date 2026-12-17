@@ -1,6 +1,6 @@
 @inject IJSRuntime JS
 
-<dialog @ref="_scene" class="champion-opening @(Member.Tier ?? "Standard")" aria-label="Champion reveal">
+<dialog @ref="_scene" class="champion-opening @(Signup ? "Pledge" : Member.Tier ?? "Standard")" aria-label="Champion reveal">
     <button type="button" aria-label="Skip champion reveal">
         <span class="summon-seal" aria-hidden="true">
             <span class="seal-rays"></span>
@@ -34,7 +34,7 @@
             <span class="seal-flare"></span>
         </span>
         <span class="summon-name">
-            <span>@(Member.Tier ?? "Champion") @(Member.Rank is int rank ? " · #"+rank : "")</span>
+            <span>@(Signup ? "Request sent" : Member.Tier ?? "Champion") @(Member.Rank is int rank ? " · #"+rank : "")</span>
             <strong>@Member.Name</strong>
         </span>
         <small>Skip</small>
@@ -43,6 +43,7 @@
 
 @code {
     [Parameter, EditorRequired] public Advisor Member { get; set; } = default!;
+    [Parameter] public bool Signup { get; set; }
     private ElementReference _scene;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

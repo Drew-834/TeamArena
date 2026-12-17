@@ -1,0 +1,159 @@
+@inject ArenaSession Session
+@implements IDisposable
+
+<div class="elden-modal-backdrop signup-screen">
+    <section class="elden-modal signup-panel" aria-label="Choose champion">
+        <p class="elden-dashboard-eyebrow text-center">Team Arena</p>
+        @if(state=="pending")
+        {
+            @if(reveal is not null) { <ChampionOpening Member="reveal" Signup="true" /> }
+            <h1 class="elden-modal-title">Awaiting approval</h1>
+            <div class="elden-divider-ornate"></div>
+            <p role="status">Your request for <strong>@requestedName</strong> has been sent. This page will open Team Arena when approved. You can also sign back in later.</p>
+            <button class="elden-btn elden-btn-primary" disabled="@busy" @onclick='()=>Update("status")'>Check approval</button>
+            <button class="elden-btn" disabled="@busy" @onclick='()=>Update("withdraw")'>Choose a different card</button>
+        }
+        else if(state=="expired" || state=="declined")
+        {
+            <h1 class="elden-modal-title">@(state=="expired"?"Link replaced":"Request declined")</h1>
+            <p>@(state=="expired"?"Open the current store link and sign in with your existing username.":"Check with your leader before trying again.")</p>
+        }
+        else if(selected is { } card)
+        {
+            <h1 class="elden-modal-title">Is this your card?</h1>
+            <div class="advisor-crest signup-crest" @key="card.Id">
+                <div class="card-bg-avatar" aria-hidden="true">
+                    @if(card.Profile.Portrait is { } image) { <img src="@image" alt="" /> }
+                    else { <span class="arena-monogram">@card.Profile.Initials</span> }
+                </div>
+                <div class="crest-details">
+                    <p class="arena-kicker">Advisor</p>
+                    <h2 class="title-glow">@card.Name</h2>
+                    <span>@card.Team · @card.Department</span>
+                </div>
+            </div>
+            <button class="elden-btn elden-btn-primary" disabled="@busy" @onclick='()=>Update("request")'>This is me · Request access</button>
+            <button class="elden-btn" disabled="@busy" @onclick="Back">Back to search</button>
+        }
+        else if(state=="search")
+        {
+            <h1 class="elden-modal-title">Find your champion</h1>
+            <input class="elden-search-input" placeholder="Search champions..." aria-label="Search champions" type="search"
+                   maxlength="60" autocomplete="off" @oninput="Search" @onkeydown="KeyDown" value="@term" />
+            @if(searching){ <p role="status">Searching…</p> }
+            else if(matches.Length>0)
+            {
+                <ul class="elden-search-results">
+                @foreach (var person in matches)
+                {
+                    <li><button class="elden-search-result-item" @onclick="()=>Choose(person)">
+                        <span>@person.Name</span><small>@person.Team · @person.Department</small>
+                    </button></li>
+                }
+                </ul>
+            }
+            else if(message.Length==0)
+            {
+                <p role="status">@(term.Trim().Length<2?"Enter at least two letters of your first or last name.":"No available card found. Try a different spelling or ask your leader.")</p>
+            }
+        }
+        else
+        {
+            <p role="status">Checking account…</p>
+            @if(!busy){<button class="elden-btn" @onclick='()=>Update("status")'>Retry</button>}
+        }
+        @if(message.Length>0) { <p role="alert">@message</p> }
+        <button type="button" class="signup-out" @onclick="SignOut">Sign out</button>
+    </section>
+</div>
+
+@code {
+    [Parameter] public string? JoinKey {get;set;}
+    [Parameter] public EventCallback OnReady {get;set;}
+    private record Card(string Date,int Id,string Name,string Team,string Department)
+    {
+        public Advisor Profile => new(Id,Name,null,Team,Department,false,null,"",null,[],null,null);
+    }
+    private record Reply(string State,string? Name,Card[]? Matches);
+    private readonly CancellationTokenSource stop = new();
+    private string state="loading",term="",message="";
+    private string? requestedName;
+    private bool searching,busy;
+    private int sequence;
+    private Card[] matches=[];
+    private Card? selected;
+    private Advisor? reveal;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Update("status");
+        if(!stop.IsCancellationRequested) _=Poll(stop.Token);
+    }
+
+    private async Task Poll(CancellationToken token)
+    {
+        using var timer=new PeriodicTimer(TimeSpan.FromSeconds(12));
+        try
+        {
+            while(await timer.WaitForNextTickAsync(token))
+            {
+                if(state!="pending" || busy) continue;
+                await InvokeAsync(async ()=>{await Update("status"); if(!token.IsCancellationRequested) StateHasChanged();});
+            }
+        }
+        catch(OperationCanceledException) { }
+    }
+
+    private async Task Search(ChangeEventArgs e)
+    {
+        var current=++sequence;
+        term=e.Value?.ToString()??"";
+        matches=[];message="";searching=term.Trim().Length>=2;
+        if(!searching)return;
+        try
+        {
+            await Task.Delay(240,stop.Token);
+            if(sequence!=current)return;
+            var result=await Session.Signup<Reply>("search",new {query=term.Trim(),key=JoinKey});
+            if(sequence!=current)return;
+            if(result.State=="limited")message="Search limit reached. Try again in ten minutes.";
+            else if(result.State=="search")matches=result.Matches??[];
+            else await Update("status");
+        }
+        catch(OperationCanceledException) { }
+        catch { if(sequence==current)message="Search unavailable. Try again."; }
+        finally {if(sequence==current)searching=false;}
+    }
+
+    private void KeyDown(KeyboardEventArgs e)
+    {
+        if(e.Key=="Enter" && matches.Length>0)Choose(matches[0]);
+    }
+    private void Choose(Card card){selected=card;message="";}
+    private void Back(){selected=null;message="";}
+    private async Task Update(string action)
+    {
+        if(busy)return;
+        busy=true;message="";
+        try
+        {
+            var reply=await Session.Signup<Reply>(action,new {key=JoinKey,date=selected?.Date,id=selected?.Id,name=selected?.Name});
+            if(stop.IsCancellationRequested)return;
+            if(reply.State=="approved"){
+                await Session.CheckMembership();
+                if(Session.Approved)await OnReady.InvokeAsync();
+                return;
+            }
+            if(reply.State=="slow"){message="Wait a few seconds before requesting again.";return;}
+            state=reply.State;requestedName=reply.Name;
+            if(action=="request" && state=="pending")reveal=selected?.Profile;
+            if(state!="pending")reveal=null;
+            selected=null;matches=[];term="";
+            if(state=="conflict"){state="search";message="That card changed or was taken. Search again.";}
+        }
+        catch {message="Could not check your request. Please try again.";}
+        finally {busy=false;}
+    }
+    private async Task SignOut(){try{await Session.Logout();}catch{}}
+    public void Dispose(){sequence++;stop.Cancel();stop.Dispose();}
+}

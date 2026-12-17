@@ -265,3 +265,33 @@ p.arena-kicker{margin:32px 0 6px}
 .rune-play{border:1px solid var(--er-border-gold)}
 @media(min-width:761px) and (max-width:1080px){.elden-shell-header .elden-shell-titleblock{display:none}.elden-shell-header .elden-shell-nav-btn{min-width:0;padding:10px}}
 @media(max-width:760px){.arena-nav .rune-open{display:inline-flex;align-items:center;gap:4px}}
+
+.signup-screen{padding:12px;overflow:auto}
+.signup-panel{width:min(100%,480px);margin:auto;max-height:94dvh;overflow:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;text-align:center;padding:clamp(15px,4vw,30px)}
+.signup-panel .elden-modal-title{margin:0}
+.signup-panel .elden-search-results{max-height:46dvh}
+.signup-panel .elden-search-result-item{width:100%;text-align:left;gap:8px;padding:14px 12px;flex-wrap:wrap}
+.signup-panel .elden-search-result-item span{color:var(--er-gold-bright);font:500 16px var(--font-body);overflow-wrap:anywhere}
+.signup-panel .elden-search-result-item small{color:#c5bba5;font-size:14px}
+.signup-panel .signup-out{color:var(--er-gold);min-height:40px;text-decoration:underline}
+.signup-panel strong,.signup-review strong{color:var(--er-gold-bright)}
+.signup-crest{--accent:var(--er-gold);min-height:260px;background:radial-gradient(ellipse at center,#49361d,#111019 70%)}
+.signup-crest img{width:100%;height:100%;object-fit:cover}
+.signup-crest .arena-kicker{margin:0 0 18px}
+.signup-crest h2{font:500 clamp(22px,4vw,32px)/1.25 var(--font-heading);margin-bottom:14px}
+.signup-crest .crest-details{min-width:0}
+.signup-review{padding:16px;display:grid;gap:12px;overflow-wrap:anywhere}
+.signup-heading,.signup-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.signup-actions>*{flex:1 1 auto}
+.signup-review :is(h2,h3){color:var(--er-gold);font:500 19px var(--font-heading)}
+.signup-review p{color:#c7bfaa;font:16px/1.45 var(--font-body)}
+.signup-review article{display:grid;gap:6px;padding:14px 0 3px;border-top:1px solid #c8a94e55}
+.signup-review .elden-btn,.signup-panel .elden-btn{min-height:44px;font-size:13px;padding:10px 12px;white-space:normal}
+.signup-review .elden-btn:disabled{opacity:.45}
+.manual-invites summary{cursor:pointer;padding:12px 0;color:var(--er-gold-bright)}
+.champion-opening.Pledge{--metal:#ffe198;--duration:2.35s;--turn:-134deg;--lift:38px;--zoom:.48;--aura:#faac3e66;--rays:.65}
+.Pledge .seal-rays{background:repeating-conic-gradient(transparent 0deg 6deg,#fff9 7deg,transparent 8deg 18deg),conic-gradient(#dda653,#72ddd5,#ecd798,#d68629,#ffe69f,#93d5d2,#dda653)}
+@media(prefers-reduced-motion:no-preference){
+ .signup-crest{animation:pledge-face .5s cubic-bezier(.2,.85,.25,1)}
+}
+@keyframes pledge-face{from{opacity:.25;transform:perspective(700px) rotateY(-34deg) scale(.90)}to{opacity:1;transform:none}}

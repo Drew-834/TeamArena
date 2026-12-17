@@ -14,6 +14,7 @@ public sealed class ArenaSession : IDisposable
     private long expiry;
     private bool remember;
     public string Role { get; private set; } = "";
+    public bool Pending => Role == "pending";
     public bool Approved => Role is "advisor" or "admin" or "owner";
     public bool IsAdmin => Role is "admin" or "owner";
     public bool IsOwner => Role == "owner";
@@ -46,10 +47,12 @@ public sealed class ArenaSession : IDisposable
         await LoadRole();
     }
 
+    public Task CheckMembership() => LoadRole();
+
     private async Task LoadRole()
     {
         Role = (await Query<Access>("session", new {})).Role;
-        if (!Approved)
+        if (!Approved && !Pending)
         {
             await Clear();
             throw new InvalidOperationException("Access has not been approved. Contact your TeamArena owner.");
@@ -62,6 +65,24 @@ public sealed class ArenaSession : IDisposable
         if (!r.IsSuccessStatusCode)
             throw new InvalidOperationException("Could not request verification. Check the email and password, or try again later.");
     }
+
+    public async Task Join(string name, string password, string key)
+    {
+        using var r = await http.PostAsJsonAsync("functions/v1/team-join", new { name, password, key });
+        if (!r.IsSuccessStatusCode)
+            throw new InvalidOperationException((int)r.StatusCode switch
+            {
+                409 => "Username unavailable. Choose another or sign in if you already registered.",
+                403 => "This link is inactive or the signup limit was reached. Ask your leader for the current link.",
+                _ => "Could not register. Check the username and password and try again."
+            });
+    }
+
+    public Task<T> Signup<T>(string action, object args) =>
+        Send<T>("rest/v1/rpc/signup_card", new { action, args });
+
+    public Task<T> Review<T>(string action, object args) =>
+        Send<T>("rest/v1/rpc/signup_review", new { action, args });
 
     public async Task Activate(string name, string password, string code)
     {
