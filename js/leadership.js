@@ -1,4 +1,4 @@
-import {scorebook} from './arena-scoring.js';
+import {scorebook} from './arena-scoring.js?v=4';
 // The source packet arrives only from the authenticated leadership RPC.
 // Only the active report syncs. Imports and historical comparisons are tab-local.
 const instances = new WeakMap();
@@ -527,7 +527,7 @@ function render(shadow,state,packet) {
         <dt>Focus Five</dt><dd>${calculations.usePace?'RPH':'Sales'} × percentage below goal × weight. Each advisor’s share is measured against the whole store, including unassigned advisors.</dd>
         <dt>Results</dt><dd>${hasStore()?'RPH uses reported hourly rates weighted by hours. BP uses direct sales per application. Ratings use survey counts.':hasHistory()?'When totals are available, team rates use sales, hours, signups and survey counts. Otherwise warranty and efficiency use '+(calculations.usePace?'RPH, assuming equal hours':'sales')+'. Other historical rates use the mean of reported results.':'Team rates use pooled sales, hours, signups, surveys or eligible transactions.'} Missing data and unrelated departments are excluded.</dd>
         <dt>Score</dt><dd>100 at goal, up to 125 with bonuses. Roles determine eligible KPIs. Team scores weight each person by ${calculations.usePace?'RPH. Add sales totals for everyone with results to use sales instead':'sales'}.</dd>
-        <dt>Company rank</dt><dd>Prismatic 1–125 · Gold 126–250 · Silver 251–500.</dd>
+        <dt>Company rank</dt><dd>Prismatic 1–125 · Gold 126–1,500 · Silver 1,501–5,000.</dd>
         ${hasStore()?`<dt>Estimates</dt><dd>Warranty uses direct sales as weights. PM uses a sales-weighted harmonic mean of the reported efficiencies. The export omits eligible sales for both metrics. Zero signups count as zero progress.</dd>
           <dt>Store ${reportedStore()}</dt><dd>Net direct sales include returns. Only positive direct sales count toward scores and opportunities. Surveys with no responses, warranty above 100%, negative PM units and missing efficiencies are excluded.</dd>
           <dt>Departments</dt><dd>Computers and Home Theater follow explicit job titles. Unreported department KPIs stay blank. Edit a person to change their department.</dd>`:hasHistory()?'<dt>Tracker data</dt><dd>Without counts, efficiency values of $20,000 or more indicate zero signups. Zero survey ratings and warranty rates over 100% are excluded. Set Computers or Home Theater to use department results.</dd>':''}</dl>

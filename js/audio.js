@@ -62,6 +62,14 @@ window.eldenAudio = (function () {
         // The context is only created on demand, never during page startup.
         init: function () { return isMuted; },
 
+        playCard: function (sound) {
+            if (!canPlay()) return false;
+            const notes = {bell:[659,988], harp:[392,494,587,784], anthem:[330,494,659,784,988]}[sound];
+            if (!Array.isArray(notes)) return false;
+            notes.forEach((hz,i)=>setTimeout(()=>playTone(hz,.36,'sine',.09,.015,.07),i*95));
+            return true;
+        },
+
         playHover: function () {
             if (!canPlay()) return;
             playTone(800, 0.08, 'sine', 0.04, 0.01, 0.03);

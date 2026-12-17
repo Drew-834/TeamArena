@@ -135,7 +135,8 @@ export function scorebook(people){
   const activeTeams=()=>teamRows(unassigned).length?squads:teams;
   const scored=metrics.filter(m=>m.weight);
   const scoreText=ps=>scoreFmt(groupScore(ps));
-  const scoreFmt=x=>x==null?'—':x.toFixed(1);
+  // Match PostgreSQL decimal tie rounding for the displayed score and daily bonus.
+  const scoreFmt=x=>x==null?'—':(Math.round((x+1e-10)*10)/10).toFixed(1);
   const selectable=s=>s.screen==='team'?metrics:s.screen==='home'&&s.idx===2?core:scored;
   const opportunities={};
   function recalculate(){
@@ -146,7 +147,7 @@ export function scorebook(people){
       p.tier=null;
     });
     for(const p of people){
-      if(p.rank)p.tier=p.rank<=125?'Prismatic':p.rank<=250?'Gold':p.rank<=500?'Silver':null;
+      if(p.rank)p.tier=p.rank<=125?'Prismatic':p.rank<=1500?'Gold':p.rank<=5000?'Silver':null;
     }
     metrics.forEach(m=>opportunities[m.id]=total(people,p=>exposure(p,m)));
   }
@@ -212,7 +213,7 @@ export function standings(packet){
   return {date,tag,groups,people:people.map(p=>{
     const best=scored.filter(m=>measure(p,m)!=null)
       .sort((a,b)=>pace(b,measure(p,b))-pace(a,measure(p,a)))[0];
-    return {id:p.index,name:p.name,rank:p.rank,team:squads[p.team].name,
+    return {id:p.index,name:p.name,rank:p.rank,frame:p.frame??null,sound:p.sound??null,team:squads[p.team].name,
       department:deptNames[p.dept],program:!!p.program,tier:p.tier,score:scoreFmt(p.score),
       best:best?.short,stats:metrics.filter(m=>!m.role||p.dept===m.role)
         .map(m=>stat(m,measure(p,m)))};

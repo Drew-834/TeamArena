@@ -285,6 +285,7 @@ window.scrollToCenter = (element) => {
 
 /** On Blazor in-app navigation, window scroll is often not reset; also run after long reveals when layout is final. */
 window.eldenScrollToTopOnNavigation = () => {
+    radarWatcher?.disconnect();
     const apply = () => {
         try {
             window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -320,12 +321,33 @@ window.eldenWriteClipboard = async function (text) {
 };
 
 // A native dialog keeps the reveal above the sticky header and restores focus on skip.
-window.eldenChampionOpening = function (dialog) {
+let radarWatcher;
+window.eldenRewards = (dialog, open) => {
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+};
+
+window.eldenChampionOpening = function (dialog, sound) {
+    radarWatcher?.disconnect();
+    if (sound) window.eldenAudio?.playCard(sound);
     if (!dialog?.isConnected || !dialog.showModal || document.hidden ||
         matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const close = () => { if (dialog.open) dialog.close(); };
-    const timer = setTimeout(close, 2600);
-    dialog.addEventListener('close', () => clearTimeout(timer), {once:true});
+    const timer = setTimeout(close, 4500);
+    dialog.addEventListener('close', () => {
+        clearTimeout(timer);
+        const radar = dialog.parentElement?.querySelector('.skill-radar');
+        if (!radar || !dialog.isConnected || document.hidden) return;
+        const reveal = () => radar.classList.add('radar-awake');
+        if (!window.IntersectionObserver) return reveal();
+        radarWatcher = new IntersectionObserver(([entry], watcher) => {
+            if (entry.isIntersecting) {
+                reveal();
+                watcher.disconnect();
+            }
+        }, {threshold:.25});
+        radarWatcher.observe(radar);
+    }, {once:true});
     dialog.addEventListener('click', close, {once:true});
     dialog.addEventListener('animationend', event => {
         if (event.target === dialog && event.animationName === 'champion-entrance') close();
