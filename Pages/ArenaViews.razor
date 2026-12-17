@@ -1,0 +1,262 @@
+@page "/pods"
+@page "/pods/{*PodName}"
+@page "/departments/{DepartmentName}"
+@page "/champion/{Period}/{Id:int}"
+@page "/character/{LegacyId:int}"
+@implements IDisposable
+@inject CurrentArena Arena
+@inject ArenaSession Session
+@inject NavigationManager Nav
+@using System.Globalization
+
+<PageTitle>@Title · Team Arena</PageTitle>
+<div class="arena-current">
+@if (_failed)
+{
+    <div class="elden-panel p-6 text-center" role="alert">
+        Could not refresh current results.
+        <button class="elden-btn" @onclick="Refresh">Retry</button>
+    </div>
+}
+@if (_data is null)
+{
+    @if (!_failed) { <div class="arena-empty" role="status">Loading team results…</div> }
+}
+else
+{
+    var teams = _data.Teams.Where(t=>t.Key!="pods/unassigned").OrderByDescending(t=>t.Order).ToList();
+    var from = _data.Group(From);
+    <nav class="arena-trail" aria-label="Breadcrumb">
+        <a href="./">Home</a>
+        @if (Group?.IsTeam == true || from?.IsTeam == true || IsCouncil)
+        {
+            <a href="pods">Teams</a>
+        }
+        @if (IsProfile && from is not null)
+        {
+            <a href="@from.Key">@from.Name</a>
+        }
+        <span>@_data.Period</span>
+    </nav>
+    @if (IsCouncil)
+    {
+        <header class="arena-hero">
+            <h1 class="title-glow">War Council</h1>
+            <div class="elden-divider-ornate"></div>
+            <p>Team performance · @_data.People.Length advisors</p>
+        </header>
+        @if (PodName is not null)
+        {
+            <p class="arena-empty">That team is no longer active. Choose a current team.</p>
+        }
+        <div class="council-teams">
+        @foreach (var team in teams)
+        {
+            <a class="elden-card elden-card-ornate team-gate" href="@team.Key">
+                <div class="elden-corners-inner">
+                    <div class="team-gate-head"><span>Team</span><b>@(team.Order<0?"—":"#"+(teams.IndexOf(team)+1))</b></div>
+                    <h2>@team.Name</h2>
+                    <div class="elden-divider-ornate"></div>
+                    <div class="team-gate-score">@team.Ids.Length advisors <strong>@team.Score</strong></div>
+                    @foreach (var k in team.Stats.Take(5))
+                    {
+                        <div class="council-line @k.Tone">
+                            <span>@k.Short</span><i class="arena-meter" style="@k.Bar"></i><b>@k.Display</b>
+                        </div>
+                    }
+                </div>
+            </a>
+        }
+        </div>
+        <div class="arena-subnav">
+            <a href="departments/store">Store standings</a>
+            <a href="pods/unassigned">Unassigned · @(_data.Group("pods/unassigned")?.Ids.Length)</a>
+            @if (Session.IsAdmin) { <a href="leadership">Leadership Dashboard</a> }
+        </div>
+    }
+    else if (IsProfile && Person is { } p)
+    {
+        var team=_data.Group(p.TeamKey);
+        <article class="elden-card elden-card-ornate champion-ledger-wrap arena-dossier @p.Tier">
+            <div class="advisor-crest">
+                @Portrait(p)
+                <div class="crest-details">
+                    <div class="arena-kicker">@(p.Tier ?? "Champion") @(p.Rank.HasValue ? " · #"+p.Rank : "")</div>
+                    <h1 class="title-glow">@p.Name</h1>
+                    <a href="@p.TeamKey">@p.Team</a> · @p.Department
+                    @if (p.Program) { <div>Retail Programs</div> }
+                    <p class="arena-kicker">Weighted score</p>
+                    <strong>@p.Score</strong>
+                    @if (p.Order>=0) { <small> / 125</small> }
+                </div>
+            </div>
+            <div class="advisor-ledger">
+                <h2>Performance</h2>
+                <div class="ledger-line ledger-head"><span>KPI</span><span>Result</span><span>Goal</span><span>Team</span></div>
+                @foreach(var k in p.Stats)
+                {
+                    var average=team?.Stats.FirstOrDefault(s=>s.Id==k.Id);
+                    <div class="ledger-line @k.Tone">
+                        <span>@k.Label</span><b>@k.Display</b><span>@k.Goal</span>
+                        <span>@(average?.Display??"—")</span>
+                        @if(k.Mark>0){<i class="arena-meter" style="@k.Bar"></i>}
+                    </div>
+                }
+                @if(p.Order<0) { <p class="arena-empty">No scored results for this period.</p> }
+                <div class="arena-subnav">
+                    @if(from is not null){<a class="elden-btn" href="@from.Key">Back to @from.Name</a>}
+                    <a href="departments/store">Store standings</a>
+                </div>
+            </div>
+        </article>
+    }
+    else if (Group is { } g)
+    {
+        var members=g.Ids.Select(id=>_data.People[id-1]).Where(p=>p.Name.Contains(_filter.Trim(),StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(p=>p.Order).ThenBy(p=>p.Name).ToList();
+        <header class="arena-hero">
+            <h1 class="title-glow">@g.Name</h1><div class="elden-divider-ornate"></div>
+            <p>@g.Ids.Length advisors @if(g.Order>=0){<span> · Weighted score <b>@g.Score</b></span>}</p>
+        </header>
+        <nav class="arena-subnav" aria-label="@(g.IsTeam?"Switch teams":"Switch departments")">
+            @foreach(var item in g.IsTeam?_data.Teams:_data.Departments)
+            {
+                <a href="@item.Key" aria-current="@(item.Key==g.Key?"page":null)">@item.Name</a>
+            }
+        </nav>
+        @if(g.Ids.Length>0)
+        {
+            <div class="arena-kpis">
+                @foreach(var k in g.Stats)
+                {
+                    <div class="elden-panel @k.Tone">
+                        <h3>@k.Label</h3>
+                        <strong>@k.Display</strong>
+                        <span>@k.Goal</span>
+                        @if(k.Mark>0){<i class="arena-meter" style="@k.Bar"></i>}
+                    </div>
+                }
+            </div>
+            <div class="champion-heading">
+                <h2>Champions</h2>
+                <input type="search" placeholder="Find an advisor" aria-label="Filter champions" @bind="_filter" @bind:event="oninput" />
+                <button class="elden-btn" @onclick="()=>_grid=!_grid">@(_grid?"Carousel":"Show all")</button>
+            </div>
+            @if(members.Count==0)
+            {
+                <p class="arena-empty">No matching advisors. <button class="elden-btn" @onclick='()=>_filter=""'>Clear</button></p>
+            }
+            else
+            {
+                <div class="champion-shelf @(_grid?"grid-mode":"scroll-mode")" aria-label="Champions" tabindex="0">
+                @foreach(var member in members)
+                {
+                    var tier=CompanyRankTiers.GetChampionCardTierClass(member.Rank);
+                    var bar=CompanyRankTiers.GetRankBarPercent(member.Rank).ToString("F1",CultureInfo.InvariantCulture)+"%";
+                    <a class="elden-character-card @tier" @key="member.Id" href="@_data.Profile(member,g.Key)">
+                        @Portrait(member)
+                        <div class="card-content">
+                            <div>
+                                <h3 class="card-name">@member.Name</h3>
+                                @if(g.Leaders.TryGetValue(member.Id,out var leader))
+                                {
+                                    <p class="card-title"><span class="gold-badge">✦ @leader Leader</span></p>
+                                }
+                                else if(member.Best is not null)
+                                {
+                                    <p class="card-title">Best · @member.Best</p>
+                                }
+                            </div>
+                            <div class="card-score">
+                                <div class="card-score-label">Weighted score</div>
+                                <div class="card-score-value">@member.Score</div>
+                                <div class="card-score-label">@(member.Order>=0?"of 125":"Unscored")</div>
+                            </div>
+                            <div>
+                                <div class="card-rank"><span>@(g.IsTeam?member.Department:member.Team)</span><span>@(member.Rank.HasValue?"#"+member.Rank:"—")</span></div>
+                                <div class="elden-xp-bar"><div class="elden-xp-fill" style="width:@bar"></div></div>
+                            </div>
+                        </div>
+                    </a>
+                }
+                </div>
+            }
+        }
+        else
+        {
+            <div class="arena-empty">No advisors assigned to @g.Name.
+                @if(Session.IsAdmin){<a class="elden-btn" href="leadership">Manage roster</a>}
+            </div>
+        }
+    }
+    else
+    {
+        <div class="arena-empty"><h1>Current roster</h1>
+            <p>This link does not match a current advisor or department.</p>
+            <a class="elden-btn" href="departments/store">Find an advisor</a>
+        </div>
+    }
+}
+</div>
+
+@code {
+    [Parameter] public string? PodName { get; set; }
+    [Parameter] public string? DepartmentName { get; set; }
+    [Parameter] public int Id { get; set; }
+    [Parameter] public int LegacyId { get; set; }
+    [Parameter] public string? Period { get; set; }
+    [SupplyParameterFromQuery(Name="from")] public string? From { get; set; }
+
+    private Standings? _data;
+    private bool _failed, _grid, _disposed;
+    private string _filter="";
+    private readonly CancellationTokenSource _stop = new();
+    private string Path => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/').ToLowerInvariant();
+    private bool IsProfile => Path.StartsWith("champion/") || Path.StartsWith("character/");
+    private ArenaGroup? Group => _data?.Group(Path);
+    private bool IsCouncil => Path.Split('/')[0]=="pods" && Group is null;
+    private Advisor? Person => Period==_data?.Date && Id>0 ? _data?.People.ElementAtOrDefault(Id-1) : null;
+    private string Title => Person?.Name ?? Group?.Name ?? (IsCouncil?"War Council":"Team Arena");
+
+    protected override async Task OnInitializedAsync()
+    {
+        _grid=Path.StartsWith("departments/") || Path=="pods/unassigned";
+        await Refresh();
+        if (!_disposed) _ = Watch(_stop.Token);
+    }
+
+    private async Task Refresh()
+    {
+        try { _data=await Arena.Read(); _failed=false; }
+        catch { _failed=true; }
+    }
+
+    private async Task Watch(CancellationToken cancellation)
+    {
+        using var timer=new PeriodicTimer(TimeSpan.FromSeconds(25));
+        try
+        {
+            while(await timer.WaitForNextTickAsync(cancellation))
+            {
+                var last=_data;
+                var failed=_failed;
+                await Refresh();
+                if (!_disposed && (last!=_data || failed!=_failed)) await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private RenderFragment Portrait(Advisor p) => @<div class="card-bg-avatar" aria-hidden="true">
+        @if(p.Portrait is { } image)
+        {
+            <img src="@image" alt="" loading="lazy" class="w-full h-full object-cover" />
+        }
+        else
+        {
+            <span class="arena-monogram">@p.Initials</span>
+        }
+    </div>;
+
+    public void Dispose() { _disposed=true; _stop.Cancel(); _stop.Dispose(); }
+}

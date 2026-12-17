@@ -1,3 +1,4 @@
+import {scorebook} from './arena-scoring.js';
 // The source packet arrives only from the authenticated leadership RPC.
 // Only the active report syncs. Imports and historical comparisons are tab-local.
 const instances = new WeakMap();
@@ -15,21 +16,6 @@ export function showRoster(host) {
 export function canLeave(host) {
   return !instances.get(host)?.dirty?.() ||
     window.confirm('Leave Leadership and discard unsaved changes? Save a roster copy first to keep them.');
-}
-
-function historyRows(rows) {
-  const fields = {rph:'RPH',bpEff:'AppEff',pmEff:'PMEff',rating:'Surveys',w:'WarrantyAttach',
-    pc:'PCBasket',ht:'HTBasket',office:'Office',services:'ServAttach'};
-  return rows.map(({sourceId,name,former,company,values})=>{
-    const team=/^Drew(s Crew)?-/i.test(former)?0:/^Matt( Nelsen)?-/i.test(former)?1:4;
-    const dept=/Home Theater|-HT\b/i.test(former)?'H':/Computing|PC\/CA/i.test(former)?'C':/APPL/i.test(former)?'A':'G';
-    const item={sourceId,name,former,company:company>0&&company!==99999?company:null,team,dept};
-    for(const [key,field] of Object.entries(fields)){
-      const value=values?.[field]?.trim();
-      item[key]=value&&/^\d+(\.\d+)?$/.test(value)?Number(value):null;
-    }
-    return item;
-  }).sort((a,b)=>a.team-b.team||a.former.localeCompare(b.former)||Number(a.rph==null)-Number(b.rph==null)||a.name.localeCompare(b.name));
 }
 
 export async function mount(host,packet,bridge,owner) {
@@ -61,8 +47,8 @@ function render(shadow,state,packet) {
   shadow.append(shell);
   const root=shadow.getElementById('arena-leadership');
 
-  const teams=['Drew','Matt','Mike','Prasanna'].map((name,id)=>({id,name,color:['#dbb75e','#83b9bf','#b498cc','#92b48a'][id]}));
-  const leaderFocus=teams.map(()=>null);
+  const people=[];
+  const leaderFocus=Array(4).fill(null);
   const focusState=()=>leaderFocus.some(Boolean)?{focus:leaderFocus.slice()}:{};
   const programField=p=>p.program?{program:true}:{};
   const boardIndex=new Map(),boardReview=[];
@@ -103,171 +89,10 @@ function render(shadow,state,packet) {
     const slot=boardOwner(p);
     if(slot&&p.team===4){p.team=slot.team;p.program=slot.program;}
   }
-  const dept={C:'Computers',H:'Home Theater',M:'Mobile',A:'Appliances',G:'General'};
-  const source=historyRows(packet.history);
-  const people=source.map((p,id)=>({...p,id,short:p.name.trim().split(/\s+/)[0],number:null,direct:true,demo:false}));
-  const hasHistory=()=>people.some(p=>p.direct);
-  const hasStore=()=>people.some(p=>p.store);
-  const reportedStore=()=>people.find(p=>p.store)?.store;
-  const isEstimate=(m,x)=>x!=null&&hasStore()&&(m.id==='p'||m.id==='w');
-  const tracked={r:'rph',b:'bpEff',p:'pmEff',s:'rating',w:'w',c:'pc',t:'ht',o:'office',v:'services',a:'audioRate'};
-  const directValue=(p,m)=>{
-    const x=p[tracked[m.id]];
-    if(p.store){
-      // Preserve returns, adjustments and no-sales records, but do not score them.
-      if(!(p.rev>0))return null;
-      if(m.id==='s'&&!(p.n>0)||m.id==='r'&&(!(p.h>0)||!(x>0)))return null;
-      if(m.low){
-        const units=p[m.id==='b'?'bp':'pm'];
-        if(units===0)return Infinity;
-        if(units<0||!(x>0))return null;
-        return x;
-      }
-    }
-    if(x==null||m.id==='s'&&x===0||m.id==='w'&&x>100)return null;
-    // The original tracker uses amounts of $20,000 or more to signal zero signups.
-    if(m.low){
-      const units=p[m.id==='b'?'bp':'pm'];
-      if(units===0||x===0||units==null&&x>=20000)return Infinity;
-    }
-    return x;
-  };
-  const perHour=p=>p.direct?p.rph:(p.rev>0&&p.h>0?p.rev/p.h:null);
-  let usePace=false;
-  const weightOf=p=>p.store&&!(p.rev>0)?0:Math.max(0,(usePace?perHour(p):p.rev)||0);
-  const volume=ps=>total(ps,weightOf);
-  const weightLabel=()=>usePace?'RPH':'Sales';
-  const displaySize=p=>weightOf(p)>0?dollars(weightOf(p)):'—';
-  const volumeLabel=ps=>usePace?(rate(ps,byId.r)==null?'—':dollars(rate(ps,byId.r))+' / hr'):amount(volume(ps)||null);
-  const salesRanges=[
-    {min:60000,name:'$60k+'},{min:40000,name:'$40k – $59,999'},{min:20000,name:'$20k – $39,999'},
-    {min:10000,name:'$10k – $19,999'},{min:0,name:'Under $10k'}
-  ].map((t,id)=>({...t,id}));
-  const rangeFor=p=>p.rev>0?salesRanges.find(t=>p.rev>=t.min)?.id:-1;
-  const showSalesRanges=()=>hasStore()&&!usePace;
-  const metrics=[
-    ['w','Warranty','Warranty',15,4,'%',null,'shield'],
-    ['r','Revenue / hour','RPH',1000,7,'$',null,'bolt'],
-    ['b','BP efficiency','BP eff.',6000,7,'$',null,'diamond'],
-    ['p','PM efficiency','PM eff.',3000,4,'$',null,'moon'],
-    ['s','5-star rating','5-star',4.7,3,'★',null,'star'],
-    ['c','PC basket','PC basket',140,5,'$','C','box'],
-    ['o','Office attach','Office',25,4,'%','C','book'],
-    ['t','HT basket','HT basket',300,5,'$','H','box'],
-    ['v','Services','Services',25,5,'%','H','spark'],
-    ['a','Audio attach','Audio',null,0,'%','H','sound']
-  ].map(([id,name,short,goal,weight,unit,role,icon])=>({id,name,short,goal,weight,unit,role,icon,low:id==='p'||id==='b'}));
-  const byId=Object.fromEntries(metrics.map(m=>[m.id,m]));
-  const core=metrics.slice(0,5);
-  const total=(xs,fn)=>xs.reduce((n,x)=>n+fn(x),0);
-  const teamRows=t=>people.filter(p=>p.team===t.id);
-  const applicable=(p,m)=>!m.role||p.dept===m.role;
-  // Blank inputs have no score. Explicit zero signups are different from missing data.
-  const sourceField={r:'h',w:'w',p:'pm',b:'bp',s:'stars',c:'basket',t:'basket',o:'units',v:'units',a:'audio'};
-  function valid(p,m){
-    if(p.direct)return applicable(p,m)&&directValue(p,m)!=null;
-    return p.rev>0&&applicable(p,m)&&p[sourceField[m.id]]!=null&&
-      (m.id!=='s'||p.n>0)&&(m.id!=='r'||p.h>0)&&(!m.role||p.sales>0);
-  }
-  const listFor=(xs,m)=>xs.filter(p=>valid(p,m));
-  const fmtNum=(n,d=0)=>n.toLocaleString('en-US',{maximumFractionDigits:d});
-  const dollars=n=>'$'+fmtNum(n);
-  const cash=n=>n>=1000000?'$'+fmtNum(n/1e6,2)+'m':n<1000?dollars(n):'$'+fmtNum(n/1000,1)+'k';
-  const pct=(n,d=1)=>n>0&&n<0.05?'&lt;0.1%':fmtNum(n,d)+'%';
-  const fmt=(m,x)=>{
-    if(x==null)return '—';
-    if(!Number.isFinite(x))return m.id==='p'?'0 PM':'0 BP';
-    const d=m.unit==='★'?2:m.unit==='$'?0:1;
-    const wrapped=v=>m.unit==='$'?dollars(v):m.unit==='★'?v.toFixed(2):pct(v);
-    if(m.goal&&Number(x.toFixed(d))===m.goal&&!achieved(m,x))return (m.low?'&gt;':'&lt;')+wrapped(m.goal);
-    return wrapped(x);
-  };
-  const target=m=>m.goal==null?'Tracking':(m.low?'≤':'≥')+(m.id==='s'?fmtNum(m.goal,2):fmt(m,m.goal));
-  const rate=(xs,m)=>{
-    const ps=listFor(xs,m);
-    if(!ps.length)return null;
-    const sum=f=>total(ps,f);
-    if(ps.some(p=>p.direct)){
-      const x=p=>p.direct?directValue(p,m):rate([p],m);
-      if(ps.length===1)return x(ps[0]);
-      if(!usePace&&m.low){
-        const key=m.id==='b'?'bp':'pm';
-        // Paid membership efficiency has a different eligible revenue base in store exports.
-        // Preserve the reported rate and combine it by sales, never divide total revenue by raw PM units.
-        if(!(key==='pm'&&ps.some(p=>p.store))&&ps.every(p=>p[key]!=null))return sum(p=>p.rev)/sum(p=>p[key]);
-      }
-      if(m.id==='r'&&!usePace&&ps.every(p=>p.h>0)){
-        // The reported sales/hour field includes share cart. Use the reported hourly rates with hours.
-        return sum(p=>p.store?x(p)*p.h:p.rev)/sum(p=>p.h);
-      }
-      if(m.id==='s'&&ps.every(p=>p.n>0))return sum(p=>x(p)*p.n)/sum(p=>p.n);
-      if(m.low||m.id==='w'){
-        const basis=volume(ps);
-        if(!basis)return null;
-        return m.low?basis/sum(p=>weightOf(p)/x(p)):sum(p=>weightOf(p)*x(p))/basis;
-      }
-      // Historical rates lack hours, survey counts and transaction counts.
-      if(m.id==='r'&&!usePace)return sum(p=>p.rev)/sum(p=>p.rev/x(p));
-      return sum(x)/ps.length;
-    }
-    const rev=sum(p=>p.rev);
-    switch(m.id){
-      case 'r':return rev/sum(p=>p.h);
-      case 'b':return rev/sum(p=>p.bp);
-      case 'p':return rev/sum(p=>p.pm);
-      case 's':return sum(p=>p.stars)/sum(p=>p.n);
-      case 'w':return sum(p=>p.w*p.rev)/rev;
-      case 'c':case 't':return sum(p=>p.basket*p.sales)/sum(p=>p.sales);
-      case 'a':return 100*sum(p=>p.audio)/sum(p=>p.sales);
-      default:return 100*sum(p=>p.units)/sum(p=>p.sales);
-    }
-  };
-  const pace=(m,x)=>m.goal==null||x==null?null:m.low?m.goal/x:x/m.goal;
-  const achieved=(m,x)=>pace(m,x)!=null&&pace(m,x)>=1-1e-9;
-  const shade=(m,x)=>pace(m,x)==null?'muted':achieved(m,x)?'met':pace(m,x)>=.9?'close':'behind';
-  const measure=(p,m)=>rate([p],m);
-  const singleScore=p=>{
-    const pool=metrics.filter(m=>m.weight&&valid(p,m));
-    return total(pool,m=>{
-      const n=pace(m,measure(p,m))*100;
-      return m.weight*(n>100?100+Math.min(25,15*Math.log1p((n-100)/20)):n);
-    })/total(pool,m=>m.weight);
-  };
-  const unassigned={id:4,name:'Unassigned',key:'none',color:'#c0c3ca'};
-  Object.freeze(teams);
-  const squads=Object.freeze([...teams,unassigned]);
-  const activeTeams=()=>teamRows(unassigned).length?squads:teams;
-  const scored=metrics.filter(m=>m.weight);
-  const scoreText=ps=>scoreFmt(groupScore(ps));
-  const scoreFmt=x=>x==null?'—':x.toFixed(1);
-  const selectable=s=>s.screen==='team'?metrics:s.screen==='home'&&s.idx===2?core:scored;
-  const opportunities={};
-  function recalculate(){
-    usePace=people.some(p=>p.direct&&!(p.rev>0)&&scored.some(m=>valid(p,m)));
-    people.forEach(p=>{
-      p.score=scored.some(m=>valid(p,m))?singleScore(p):null;
-      p.rank=p.store&&p.company===999999?null:p.company??null;
-      p.tier=null;
-    });
-    for(const p of people){
-      if(p.rank)p.tier=p.rank<=125?'Prismatic':p.rank<=250?'Gold':p.rank<=500?'Silver':null;
-    }
-    metrics.forEach(m=>opportunities[m.id]=total(people,p=>exposure(p,m)));
-  }
-  function groupScore(ps){
-    const eligible=ps.filter(p=>p.score!=null);
-    const base=volume(eligible);
-    return base?total(eligible,p=>weightOf(p)*p.score)/base:null;
-  }
-  // A selected metric's share is calculated over everyone below goal, including those outside the top five.
-  function exposure(p,m){
-    const at=pace(m,measure(p,m));
-    return at==null||at>=1-1e-9?0:weightOf(p)*m.weight*(1-at);
-  }
-  recalculate();
-  const share=(ps,m)=>opportunities[m.id]?100*total(ps,p=>exposure(p,m))/opportunities[m.id]:0;
-  const order=(ps,m)=>listFor(ps,m).sort((a,b)=>exposure(b,m)-exposure(a,m)||weightOf(b)-weightOf(a));
-  const top=m=>order(people,m).filter(p=>exposure(p,m)>0).slice(0,5);
+  const dept={C:'Computers',H:'Home Theater',M:'Mobile',A:'Appliances',F:'Front End',W:'Warehouse',G:'General'};
+  const source=[];
+  const calculations=scorebook(people);
+  const {teams,gauge,hasHistory,hasStore,reportedStore,isEstimate,tracked,directValue,perHour,weightOf,volume,weightLabel,displaySize,volumeLabel,salesRanges,rangeFor,showSalesRanges,metrics,byId,core,total,teamRows,applicable,valid,listFor,fmtNum,dollars,cash,pct,fmt,target,rate,pace,achieved,shade,measure,unassigned,squads,activeTeams,scored,scoreText,scoreFmt,selectable,opportunities,recalculate,groupScore,exposure,share,top}=calculations;
   function changeNeeded(p,m){
     const distance=m.goal-measure(p,m);
     switch(m.id){
@@ -380,12 +205,6 @@ function render(shadow,state,packet) {
   const legend=(simple=false)=>`<span class="legend"><span class="met">At goal</span><span class="close">${simple?'Close':'90–99%'}</span><span class="behind">${simple?'Behind':'Under 90%'}</span></span>`;
   // Up to goal, distance is proportional to attainment. Above goal, taper
   // smoothly into the remaining space so outliers do not flatten the scale.
-  function gauge(m,x){
-    if(m.id==='s')return {mark:m.goal*20,fill:Math.min(100,Math.max(0,x*20))};
-    const mark=58,room=100-mark,ratio=Math.max(0,pace(m,x));
-    const fill=ratio<=1?ratio*mark:100-room/(1+(ratio-1)*mark/room);
-    return {mark,fill};
-  }
   function ruler(m,x){
     if(!m.weight||x==null)return '<span class="no-scale"></span>';
     const pc=pace(m,x)*100,{mark,fill}=gauge(m,x);
@@ -434,7 +253,7 @@ function render(shadow,state,packet) {
       if(quiet)return `<div class="coverage store-coverage"><span>Store performance <span class="peek coverage-values">${count}/${people.length} scored · ${dollars(sale)} net direct sales</span></span><span>${flagged?ctl('flags','','Review warranty',null,'link flags-link'):''}${ctl('rules','','How it works',null,'link')}</span></div>`;
       return `<div class="coverage store-coverage"><span>${count} of ${people.length} scored <i>·</i> ${dollars(sale)} net direct sales</span><span>${flagged?ctl('flags','',flagged+' warranty flag'+(flagged===1?'':'s'),null,'link flags-link'):''} ≈ estimate ${ctl('rules','','How it works',null,'link')}</span></div>`;
     }
-    return `<div class="coverage"><span class="peek">${count} of ${people.length} with results</span><span>${usePace?'Estimated impact · RPH assumes equal hours':'Sales-weighted impact'} ${ctl('rules','','How it works',null,'link')}</span></div>`;
+    return `<div class="coverage"><span class="peek">${count} of ${people.length} with results</span><span>${calculations.usePace?'Estimated impact · RPH assumes equal hours':'Sales-weighted impact'} ${ctl('rules','','How it works',null,'link')}</span></div>`;
   }
   function sub(s,name,actions=''){
     const prev=s.stack.at(-1);
@@ -574,7 +393,7 @@ function render(shadow,state,packet) {
       ${map(a,p=>profile(p,`<span class="bar-person"><span>${label(p)}<small> · ${teamOf(p).name}</small></span><b class="num">${pct(share([p],m))}</b></span>
         <span class="bar-detail"><span class="${shade(m,measure(p,m))}">${line(share([p],m))}</span>${val(m,measure(p,m))}</span>`,'who-impact'))}
     </div></div>
-    <div class="insight"><span><strong>${esc(first.name)}</strong> · ${pct(first.sales)} of ${available?'positive direct sales':usePace?'eligible RPH':'eligible sales'}</span><span><strong>${pct(first.gap)}</strong> of the ${m.short} opportunity</span></div>`;
+    <div class="insight"><span><strong>${esc(first.name)}</strong> · ${pct(first.sales)} of ${available?'positive direct sales':calculations.usePace?'eligible RPH':'eligible sales'}</span><span><strong>${pct(first.gap)}</strong> of the ${m.short} opportunity</span></div>`;
   }
   function plan(s){
     const m=byId[s.m],a=top(m),ids=s.selected.filter(id=>a.some(p=>p.id===id));
@@ -635,7 +454,7 @@ function render(shadow,state,packet) {
       (hasStore()||parts?`<div class="team-filters">${parts}${priority}</div>`:coverage())+`<div class="team-summary">
         <span>Team score <b class="num ${grade(groupScore(ps))}">${scoreText(ps)}</b></span>
         <span>With results <b class="num">${readable.length} / ${ps.length}</b></span>
-        <span>${usePace?'Avg. RPH':'Sales'} <b class="num">${volumeLabel(ps)}</b></span>
+        <span>${calculations.usePace?'Avg. RPH':'Sales'} <b class="num">${volumeLabel(ps)}</b></span>
         <span>${m.weight?m.short+' opportunity':'Audio sales'} <b class="num">${m.weight?rawShare(ps,m):listFor(ps,m).some(p=>p.audio!=null)?total(listFor(ps,m),p=>p.audio||0):'—'}</b></span>
       </div>
       <div class="team-kpis">${map(fields,widget)}</div>
@@ -705,9 +524,9 @@ function render(shadow,state,packet) {
       <div class="guide"><h2>Reading the scores</h2>
         ${legend()}
         <dl><dt>Goal marker</dt><dd>The diamond marks the goal. Bars grow proportionally up to goal and more gradually above it. Ratings use the full 0–5 scale. Lower BP and PM efficiency amounts are better.</dd>
-        <dt>Focus Five</dt><dd>${usePace?'RPH':'Sales'} × percentage below goal × weight. Each advisor’s share is measured against the whole store, including unassigned advisors.</dd>
-        <dt>Results</dt><dd>${hasStore()?'RPH uses reported hourly rates weighted by hours. BP uses direct sales per application. Ratings use survey counts.':hasHistory()?'When totals are available, team rates use sales, hours, signups and survey counts. Otherwise warranty and efficiency use '+(usePace?'RPH, assuming equal hours':'sales')+'. Other historical rates use the mean of reported results.':'Team rates use pooled sales, hours, signups, surveys or eligible transactions.'} Missing data and unrelated departments are excluded.</dd>
-        <dt>Score</dt><dd>100 at goal, up to 125 with bonuses. Roles determine eligible KPIs. Team scores weight each person by ${usePace?'RPH. Add sales totals for everyone with results to use sales instead':'sales'}.</dd>
+        <dt>Focus Five</dt><dd>${calculations.usePace?'RPH':'Sales'} × percentage below goal × weight. Each advisor’s share is measured against the whole store, including unassigned advisors.</dd>
+        <dt>Results</dt><dd>${hasStore()?'RPH uses reported hourly rates weighted by hours. BP uses direct sales per application. Ratings use survey counts.':hasHistory()?'When totals are available, team rates use sales, hours, signups and survey counts. Otherwise warranty and efficiency use '+(calculations.usePace?'RPH, assuming equal hours':'sales')+'. Other historical rates use the mean of reported results.':'Team rates use pooled sales, hours, signups, surveys or eligible transactions.'} Missing data and unrelated departments are excluded.</dd>
+        <dt>Score</dt><dd>100 at goal, up to 125 with bonuses. Roles determine eligible KPIs. Team scores weight each person by ${calculations.usePace?'RPH. Add sales totals for everyone with results to use sales instead':'sales'}.</dd>
         <dt>Company rank</dt><dd>Prismatic 1–125 · Gold 126–250 · Silver 251–500.</dd>
         ${hasStore()?`<dt>Estimates</dt><dd>Warranty uses direct sales as weights. PM uses a sales-weighted harmonic mean of the reported efficiencies. The export omits eligible sales for both metrics. Zero signups count as zero progress.</dd>
           <dt>Store ${reportedStore()}</dt><dd>Net direct sales include returns. Only positive direct sales count toward scores and opportunities. Surveys with no responses, warranty above 100%, negative PM units and missing efficiencies are excluded.</dd>
@@ -1325,6 +1144,8 @@ function render(shadow,state,packet) {
   };
   function departmentFor(value,group){
     const t=(value||group||'').trim();
+    if(/product flow|warehouse/i.test(t))return 'W';
+    if(/front[ -]?end|cashier/i.test(t))return 'F';
     if(/pc\s*\/\s*appl/i.test(t))return value?'A':'G';
     if(/\b(home[\s-]*theat(?:er|re)|ht)\b/i.test(t))return 'H';
     if(/\b(comput(?:ing|ers?)|pc)\b/i.test(t))return 'C';
@@ -1505,7 +1326,7 @@ function render(shadow,state,packet) {
     return showDate(at,full)+(j?' · '+j:'');
   }
   function workspaceMenu(){
-    const list=[...reportKeys(),'demo','work'];
+    const list=[...reportKeys(),'work'];
     if(list.length>3)return `<label class="sheet-select">Roster<select name="roster" data-change="workspace" aria-label="Roster date">${map(list,k=>`<option value="${k}" ${k===workspace?'selected':''}>${sheetName(k,true)}</option>`)}</select></label>`;
     return `<div class="segments sheets">${map(list,k=>button('workspace',k,sheetName(k),'seg','',`aria-pressed="${workspace===k}"`))}</div>`;
   }

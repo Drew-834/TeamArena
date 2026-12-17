@@ -1,6 +1,5 @@
 @inject ArenaSession Session
 @page "/"
-@inject NavigationManager NavigationManager
 @inject IJSRuntime JSRuntime
 
 <div class="min-h-screen flex flex-col items-center justify-start px-4 py-8 lg:py-10" style="color: var(--er-text);">
@@ -8,23 +7,23 @@
     <div class="relative z-10 text-center mb-8 lg:mb-6 animate-fade-in elden-lively-panel">
         <h1 class="title-glow text-5xl md:text-6xl mb-3">Team Arena</h1>
         <p class="font-body text-lg" style="color: var(--er-text-dim); letter-spacing: 0.05em;">
-            Forge your legend through performance
+            Store 1411
         </p>
         <div class="elden-divider-ornate mx-auto mt-6" style="max-width: 400px;"></div>
     </div>
 
-    <div class="w-full max-w-6xl grid grid-cols-1 md:grid-cols-3 gap-6">
+    <div class="arena-home w-full max-w-6xl grid grid-cols-1 md:grid-cols-3 gap-6">
 
         <!-- Team Performance (Boss Gate - Full Width) -->
-        <div @onclick='() => Navigate("/pods")'
+        <a href="pods"
              @onmouseover="PlayHover"
-             class="elden-card elden-card-ornate md:col-span-3 p-8 cursor-pointer text-center group">
+             class="elden-card elden-card-ornate @(Session.IsAdmin ? "home-team-admin" : "md:col-span-3") p-8 cursor-pointer text-center group">
             <div class="elden-corners-inner relative">
                 <h2 class="font-heading text-2xl mb-2 transition-colors duration-300" style="color: var(--er-gold);">
                     Team Performance
                 </h2>
                 <p class="font-body text-sm" style="color: var(--er-text-dim);">
-                    Individual team KPI tracking with weighted scoring
+                    Teams, champions and weighted scores
                 </p>
                 <div class="mt-4 flex justify-center gap-1">
                     <span class="inline-block w-1.5 h-1.5 rounded-full" style="background: var(--er-gold-dim); opacity: 0.6;"></span>
@@ -32,71 +31,72 @@
                     <span class="inline-block w-1.5 h-1.5 rounded-full" style="background: var(--er-gold-dim); opacity: 0.6;"></span>
                 </div>
             </div>
-        </div>
+        </a>
+
+        @if (Session.IsAdmin)
+        {
+            <a href="leadership" class="elden-card elden-card-ornate p-6 text-center">
+                <h2 class="font-heading text-xl mb-1" style="color: var(--er-gold-bright);">Leadership Dashboard</h2>
+                <p class="font-body text-sm" style="color: var(--er-text-dim);">Team performance · Focus Five · KPI scorecard</p>
+            </a>
+        }
 
         <!-- Store Card -->
-        <div @onclick='() => Navigate("/departments/store")'
+        <a href="departments/store"
              @onmouseover="PlayHover"
              class="elden-card elden-card-ornate md:col-span-3 p-6 cursor-pointer text-center">
             <div class="elden-corners-inner">
                 <h2 class="font-heading text-xl mb-1" style="color: var(--er-text);">Store</h2>
                 <p class="font-body text-sm" style="color: var(--er-text-dim);">Overall store performance metrics</p>
             </div>
-        </div>
+        </a>
 
         <!-- Front End Card -->
-        <div @onclick='() => Navigate("/departments/front")'
+        <a href="departments/front"
              @onmouseover="PlayHover"
-             class="elden-card elden-card-ornate p-6 cursor-pointer text-center h-40 flex flex-col justify-center">
+             class="elden-card elden-card-ornate p-6 cursor-pointer text-center flex flex-col justify-center">
             <div class="elden-corners-inner h-full flex flex-col justify-center">
                 <h2 class="font-heading text-xl mb-1" style="color: var(--er-text);">Front End</h2>
                 <p class="font-body text-sm" style="color: var(--er-text-dim);">Checkout and service</p>
             </div>
-        </div>
+        </a>
 
         <!-- Computers Card -->
-        <div @onclick='() => Navigate("/departments/computers")'
+        <a href="departments/computers"
              @onmouseover="PlayHover"
-             class="elden-card elden-card-ornate p-6 cursor-pointer text-center h-40 flex flex-col justify-center">
+             class="elden-card elden-card-ornate p-6 cursor-pointer text-center flex flex-col justify-center">
             <div class="elden-corners-inner h-full flex flex-col justify-center">
                 <h2 class="font-heading text-xl mb-1" style="color: var(--er-text);">Computers</h2>
                 <p class="font-body text-sm" style="color: var(--er-text-dim);">Sales and performance</p>
             </div>
-        </div>
+        </a>
 
         <!-- Warehouse Card -->
-        <div @onclick='() => Navigate("/departments/warehouse")'
+        <a href="departments/warehouse"
              @onmouseover="PlayHover"
-             class="elden-card elden-card-ornate p-6 cursor-pointer text-center h-40 flex flex-col justify-center">
+             class="elden-card elden-card-ornate p-6 cursor-pointer text-center flex flex-col justify-center">
             <div class="elden-corners-inner h-full flex flex-col justify-center">
                 <h2 class="font-heading text-xl mb-1" style="color: var(--er-text);">Warehouse</h2>
-                <p class="font-body text-sm" style="color: var(--er-text-dim);">Pick/pack efficiency</p>
+                <p class="font-body text-sm" style="color: var(--er-text-dim);">Product flow and performance</p>
             </div>
-        </div>
-
-        @if (Session.IsAdmin)
-        {
-        <a href="leadership" class="elden-card elden-card-ornate md:col-span-3 p-6 text-center">
-            <h2 class="font-heading text-xl mb-1" style="color: var(--er-gold-bright);">Leadership Dashboard</h2>
-            <p class="font-body text-sm" style="color: var(--er-text-dim);">Team performance · Focus Five · KPI scorecard</p>
         </a>
-        <div id="weekly-tracker-card" @onclick='() => Navigate("/weeklytracker")'
-             @onmouseover="PlayHover"
-             class="elden-card md:col-span-3 p-6 cursor-pointer text-center" style="border-color: var(--er-purple);">
-            <h2 class="font-heading text-xl mb-1" style="color: var(--er-purple);">Weekly Tracker</h2>
-            <p class="font-body text-sm" style="color: var(--er-text-dim);">Input and update team metrics</p>
-        </div>
-        }
+
+        <a href="departments/home-theater" class="elden-card elden-card-ornate p-6 text-center">
+            <h2 class="font-heading text-xl mb-1">Home Theater</h2>
+            <p class="font-body text-sm" style="color: var(--er-text-dim);">TV and audio</p>
+        </a>
+        <a href="departments/mobile" class="elden-card elden-card-ornate p-6 text-center">
+            <h2 class="font-heading text-xl mb-1">Mobile</h2>
+            <p class="font-body text-sm" style="color: var(--er-text-dim);">Phones and connections</p>
+        </a>
+        <a href="departments/appliances" class="elden-card elden-card-ornate p-6 text-center">
+            <h2 class="font-heading text-xl mb-1">Appliances</h2>
+            <p class="font-body text-sm" style="color: var(--er-text-dim);">Sales and performance</p>
+        </a>
     </div>
 </div>
 
 @code {
-    private async Task Navigate(string path)
-    {
-        try { await JSRuntime.InvokeVoidAsync("eldenAudio.playClick"); } catch { }
-        NavigationManager.NavigateTo(path.TrimStart('/'));
-    }
-
     private async Task PlayHover()
     {
         try { await JSRuntime.InvokeVoidAsync("eldenAudio.playHover"); } catch { }

@@ -1,0 +1,111 @@
+.arena-nav,.arena-trail,.arena-subnav,.champion-heading,.team-gate-head,.team-gate-score,.card-rank{display:flex;align-items:center;gap:12px}
+.arena-nav a,.arena-home a,.arena-current a,.elden-search-panel a{text-decoration:none}
+.arena-home .elden-card{display:flex;align-items:center;justify-content:center;flex-direction:column;color:var(--er-text)}
+.arena-home p.font-body{color:#afa58e!important}
+.arena-nav .elden-shell-nav-btn{min-width:0;justify-content:center;text-align:center}
+@media(min-width:768px){.arena-home .home-team-admin{grid-column:span 2}}
+.arena-home .elden-corners-inner{width:100%}
+.arena-home a:focus-visible,.arena-current a:focus-visible,.arena-nav a:focus-visible{outline:2px solid var(--er-gold-bright);outline-offset:2px}
+.arena-current{max-width:1380px;padding:12px clamp(14px,3vw,44px) 60px;margin:auto;color:var(--er-text);font:16px/1.4 var(--font-body)}
+.arena-current :is(h1,h2,h3),.arena-kicker,.team-gate-head,.arena-subnav a,.arena-trail{font-family:var(--font-heading);color:var(--er-gold);font-weight:500}
+.arena-current h1{font-size:clamp(26px,3vw,40px)}
+.arena-current h2{font-size:clamp(19px,2.1vw,25px)}
+.arena-trail{font-size:13px;flex-wrap:wrap;gap:9px;margin:0 0 18px}
+.arena-trail a:not(:first-child):before{content:"›";padding-right:10px;color:var(--er-gold-dim)}
+.arena-trail span{margin-left:auto;color:var(--er-text-dim)}
+.arena-trail a:hover,.arena-subnav a:hover,.crest-details a:hover{color:var(--er-gold-bright)}
+.arena-hero{text-align:center;padding:12px 0 24px}
+.arena-hero p,.arena-empty{color:var(--er-text-dim);font-size:18px}
+.arena-hero b{color:var(--er-gold-bright)}
+.arena-current .elden-divider-ornate{margin:12px auto;max-width:260px}
+.arena-empty{text-align:center;padding:40px 8px}
+.arena-empty a,.arena-empty button{margin:10px}
+.council-teams{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.team-gate{padding:20px 18px 24px;min-width:0}
+.team-gate-head,.team-gate-score,.card-rank{justify-content:space-between}
+.team-gate-head{color:var(--er-gold-dim);font-size:12px;letter-spacing:.15em;margin-bottom:14px}
+.team-gate-head b{background:#c8a94e18;padding:4px 8px;border-radius:20px;color:var(--er-gold)}
+.team-gate-score{font-size:17px;color:var(--er-text-dim);margin-bottom:16px}
+.team-gate-score strong,.arena-kpis strong,.crest-details strong{font:600 24px var(--font-mono,monospace);color:var(--er-gold-bright)}
+.council-line{display:grid;grid-template-columns:58px 1fr 68px;gap:8px;align-items:center;min-height:34px;font:14px "Segoe UI",sans-serif;color:var(--er-text)}
+.council-line b{text-align:right;font-variant-numeric:tabular-nums}
+.arena-current .met{--tone:#eeda92}
+.arena-current .close{--tone:#e9a65d}
+.arena-current .behind{--tone:#ee8a76}
+.arena-meter{display:block;height:5px;position:relative;background:#32303c;color:var(--tone,#aea994)}
+.arena-meter:before{content:"";display:block;width:var(--value);height:100%;background:currentColor}
+.arena-meter:after{content:"";position:absolute;left:var(--target);width:1px;height:11px;top:-3px;background:#edda9b}
+.arena-current .council-line b,.arena-current .arena-kpis strong,.ledger-line b{color:var(--tone,var(--er-text-dim))}
+.arena-subnav{justify-content:center;flex-wrap:wrap;gap:7px 16px;padding:14px 0;margin:10px auto 20px;border-block:1px solid #c8a94e30}
+.arena-subnav a{font-size:14px;padding:5px;color:#c4b994}
+.arena-subnav a[aria-current=page]{color:#f8df93;box-shadow:0 1px var(--er-gold)}
+.arena-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(162px,1fr));gap:12px}
+.arena-kpis .elden-panel{padding:16px 15px}
+.arena-kpis h3{font-size:15px;margin-bottom:8px}
+.arena-kpis span{display:block;color:var(--er-text-dim);font:13px/1.5 "Segoe UI",sans-serif}
+.arena-kpis .arena-meter{margin:13px 0 5px}
+.champion-heading{margin:26px 0 8px;flex-wrap:wrap}
+.champion-heading h2{margin-right:auto}
+.champion-heading input{color:var(--er-text);background:#111118;border:1px solid var(--er-border);padding:9px 13px;font:15px "Segoe UI",sans-serif;min-width:0;border-radius:4px}
+.champion-heading .elden-btn{font-size:12px;padding:10px}
+.champion-shelf{gap:16px;padding:14px 3px 20px}
+.champion-shelf.scroll-mode{display:flex;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-color:#a88f50 #23222a;overscroll-behavior-x:contain}
+.champion-shelf.grid-mode{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr))}
+.champion-shelf .elden-character-card{flex:0 0 218px;min-height:305px;scroll-snap-align:start;overflow-wrap:anywhere}
+.champion-shelf .elden-character-card .card-content{min-height:305px;gap:14px}
+.champion-shelf .card-title{padding-top:6px}
+.champion-shelf .card-score-value{color:var(--er-gold-bright)}
+.card-rank{font:13px "Segoe UI",sans-serif;color:var(--er-text-dim);margin-bottom:6px}
+.card-bg-avatar .arena-monogram{height:100%;display:grid;place-items:center;font:500 90px var(--font-heading);color:var(--er-gold);background:radial-gradient(ellipse at center,#88703b,#25213c 75%)}
+.arena-dossier{display:grid;grid-template-columns:minmax(220px,1fr) 1.65fr;max-width:1050px;margin:30px auto;padding:20px;gap:24px;--accent:#bd9a55}
+.arena-dossier.Prismatic{--accent:#abd9e6}
+.arena-dossier.Silver{--accent:#c4c7da}
+.arena-dossier.Gold{--accent:#f3ca60}
+.advisor-crest{position:relative;isolation:isolate;border:1px solid var(--accent);background:#12121b;display:flex;align-items:center;justify-content:center;text-align:center;min-height:295px;padding:24px}
+.advisor-crest .card-bg-avatar{position:absolute;inset:0;opacity:.24;z-index:-1;overflow:hidden}
+.crest-details{overflow-wrap:anywhere}
+.crest-details h1{margin:12px 0 20px;line-height:1.2}
+.crest-details strong{font-size:38px;color:var(--accent)}
+.arena-kicker{font-size:13px;letter-spacing:.12em;color:var(--accent)}
+p.arena-kicker{margin:32px 0 6px}
+.advisor-ledger{padding:14px;min-width:0}
+.ledger-line{display:grid;grid-template-columns:1.65fr 1fr 1fr 1fr;gap:10px;text-align:right;align-items:center;min-height:48px;padding:12px 0;font:15px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.ledger-line>:first-child{text-align:left}
+.ledger-head{font:13px var(--font-heading);color:var(--er-gold)}
+.ledger-line .arena-meter{grid-column:1/-1}
+@media(hover:hover) and (pointer:fine){
+ .council-line{position:relative;grid-template-columns:58px 1fr}
+ .council-line b{position:absolute;right:0;top:-2px;font-size:12px;opacity:0}
+ .team-gate:is(:hover,:focus-visible) .council-line b{opacity:1}
+ .team-gate:is(:hover,:focus-visible) .arena-meter{transform:translateY(5px)}
+}
+@media(max-width:1100px){.council-teams{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){
+ .arena-nav,.elden-shell-actions{gap:5px}
+ .elden-shell-header .elden-shell-header-inner{display:flex;flex-wrap:wrap;border-radius:14px;gap:6px;justify-content:center;padding:7px}
+ .elden-shell-header .elden-shell-titleblock{display:none}
+ .elden-shell-header .elden-shell-nav-btn{min-width:0;padding:7px;font-size:11px}
+ .elden-shell-header{padding:5px 5px 0}
+ .arena-dossier{grid-template-columns:1fr;padding:12px;gap:10px}
+ .advisor-ledger{padding:4px}
+ .ledger-line{font-size:12px;gap:5px;overflow-wrap:anywhere}
+ .arena-subnav{gap:6px}
+ .arena-subnav a{font-size:12px}
+ .arena-current .arena-kpis{grid-template-columns:1fr 1fr;gap:8px}
+ .arena-kpis strong{font-size:19px}
+ .arena-kpis h3{font-size:13px}
+ .champion-heading h2{width:100%}
+ .champion-heading input{flex:1;width:100px}
+}
+@media(max-width:580px){
+ .council-teams{grid-template-columns:minmax(0,1fr)}
+ .arena-current .champion-shelf.grid-mode{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .champion-shelf .elden-character-card .card-content{padding:14px 8px;min-height:282px;gap:8px}
+ .champion-shelf .elden-character-card{min-height:280px}
+ .champion-shelf .card-name{font-size:13px}
+ .champion-shelf .card-score{padding:10px 5px}
+ .champion-shelf .card-score-value{font-size:21px}
+ .champion-shelf .card-rank{font-size:11px}
+ .arena-home{gap:12px}
+ .arena-home a.elden-card{height:auto;padding:20px}
+}

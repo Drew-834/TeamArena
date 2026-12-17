@@ -17,15 +17,7 @@
         <NavigationLock OnBeforeInternalNavigation="CheckEdits" />
         <nav aria-label="Leadership tools" class="leadership-tools">
             <h1 class="font-heading">Leadership Dashboard</h1>
-            <details class="archive-links">
-                <summary>Previous trackers</summary>
-                <div>
-                    <span>Separate historical data</span>
-                    <a href="podtracker/operations">Pod Tracker</a>
-                    <a href="weeklytracker">Weekly Tracker</a>
-                    <a href="performance-review">Monthly Review</a>
-                </div>
-            </details>
+            <button type="button" class="elden-btn" @onclick="ShowRoster">Find advisor</button>
         </nav>
         @if (_error)
         {
@@ -73,7 +65,7 @@
             if (_disposed || !Session.IsAdmin) return;
             if (report.ValueKind != System.Text.Json.JsonValueKind.Object)
                 throw new InvalidOperationException("Missing leadership report.");
-            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/leadership.js?v=2");
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/leadership.js?v=3");
             if (_disposed) { await _module.DisposeAsync(); return; }
             _bridge ??= DotNetObjectReference.Create(this);
             await _module.InvokeVoidAsync("mount", _host, report, _bridge, Session.IsOwner);

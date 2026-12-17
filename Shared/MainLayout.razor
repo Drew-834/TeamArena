@@ -3,7 +3,7 @@
 @implements IAsyncDisposable
 @inject IJSRuntime JSRuntime
 @using GameScoreboard.Services
-@inject IDataService DataService
+@inject CurrentArena Arena
 @inject NavigationManager NavigationManager
 @inject AppState AppState
 @using GameScoreboard.Models
@@ -24,16 +24,10 @@
     {
         <header class="elden-shell-header @(_showSearch ? "shell-is-searching" : "")">
             <div class="elden-shell-header-inner">
-                @if (ShowDashboard)
-                {
-                    <button class="elden-shell-nav-btn" @onclick="SearchRoster">Find advisor</button>
-                }
-                else
-                {
-                    <button class="elden-shell-nav-btn" @onclick="NavigateViaShell" title="@_contextNavLabel">
-                        @_contextNavLabel
-                    </button>
-                }
+                <nav class="arena-nav" aria-label="Primary">
+                    <a class="elden-shell-nav-btn" href="./">Home</a>
+                    <a class="elden-shell-nav-btn" href="pods">Teams</a>
+                </nav>
                 <div class="elden-shell-titleblock">
                     <div class="elden-shell-kicker">Guided By Grace</div>
                     <div class="elden-shell-title">@(ShowDashboard ? "Team Arena" : _currentChamberTitle)</div>
@@ -45,9 +39,9 @@
                         <a class="elden-shell-nav-btn" href="access">Users</a>
                     }
                     <button class="elden-shell-nav-btn" @onclick="SignOut">Sign out</button>
-                    @if (!Session.IsAdmin)
+                    @if (!ShowDashboard)
                     {
-                    <button class="elden-shell-icon-btn" @onclick="ToggleSearch" title="Search Champions">
+                    <button class="elden-shell-icon-btn" @onclick="ToggleSearch" title="Search Champions" aria-label="Search champions">
                         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                     </button>
                     }
@@ -85,15 +79,17 @@
                    @bind-value="_searchQuery"
                    @bind-value:event="oninput"
                    @onkeydown="HandleSearchKeydown" />
-            @if (_searchResults.Any())
+            @if (_searchBusy) { <p role="status">Searching…</p> }
+            else if (_searchFailed) { <p role="alert">Could not load the roster. Reopen search to retry.</p> }
+            else if (_searchResults.Any())
             {
                 <ul class="elden-search-results">
                     @foreach (var member in _searchResults.Take(8))
                     {
-                        <li class="elden-search-result-item" @onclick="() => NavigateToCharacter(member.Id)">
+                        <li><a class="elden-search-result-item" href="@ProfileLink(member)">
                             <span class="font-heading text-sm" style="color: var(--er-gold);">@member.Name</span>
-                            <span class="font-body text-xs" style="color: var(--er-text-dim);">@member.Department</span>
-                        </li>
+                            <span class="font-body text-xs" style="color: var(--er-text-dim);">@member.Team · @member.Department</span>
+                        </a></li>
                     }
                 </ul>
             }
@@ -120,27 +116,20 @@
 
 @code {
     private Leadership? _dashboard;
-    private Task SearchRoster() => _dashboard?.ShowRoster() ?? Task.CompletedTask;
-    // Do not mount historical team lists or the old champion carousel on leadership routes.
-    private bool ShowDashboard
-    {
-        get
-        {
-            if (!Session.IsAdmin) return false;
-            var route = NavigationManager.ToBaseRelativePath(NavigationManager.Uri)
-                .Split('?', '#')[0].Trim('/').ToLowerInvariant();
-            return route is "" or "leadership" or "podtracker" or "pods"
-                || route.StartsWith("pods/") || route.StartsWith("departments/") || route.StartsWith("character/");
-        }
-    }
+    private string Route => NavigationManager.ToBaseRelativePath(NavigationManager.Uri)
+        .Split('?', '#')[0].Trim('/').ToLowerInvariant();
+    // Historical tracker bookmarks must not open an editor on the retired dataset.
+    private bool ShowDashboard => Session.IsAdmin &&
+        Route.Split('/')[0] is "leadership" or "podtracker" or "weeklytracker" or "performance-review" or "archived-trackers";
 
     private bool _ready;
     private bool _isAuthenticated => Session.Approved;
     private void Revoke()
     {
-        _showTermsModal = _showSearch = _membersLoaded = false;
+        _showTermsModal = _showSearch = false;
         if (_ambientEnabled) _ = StopAmbient();
-        _allMembers.Clear();
+        _results = null;
+        Arena.Clear();
         AppState.InvalidateCache();
         _ = InvokeAsync(StateHasChanged);
     }
@@ -158,21 +147,10 @@
     private bool _isRouteTransitionActive = false;
     private string _currentChamberTitle = "Roundtable Hold";
     private string _currentRouteDescriptor = "Character Select";
-    private string _contextNavLabel = "Home";
-    private string _contextNavTarget = "/";
-    private string _routeKey = "route-initial";
-
-    // The router renders before LocationChanged updates _routeKey. Keep a single
-    // leadership instance across those two renders and fetch the report once.
-    private string StageKey => ShowDashboard ? "leadership" : _routeKey;
-
-    private bool IsReviewRoute(string location) =>
-        NavigationManager.ToBaseRelativePath(location).Split('?', '#')[0].Trim('/').Split('/')[0]
-            .Equals("performance-review", StringComparison.OrdinalIgnoreCase);
+    private string StageKey => ShowDashboard ? "leadership" : Route;
 
     protected override void OnInitialized()
     {
-        if (IsReviewRoute(NavigationManager.Uri)) _routeKey = "performance-review";
         Session.Revoked += Revoke;
         UpdateRouteChrome(NavigationManager.Uri);
         NavigationManager.LocationChanged += HandleLocationChanged;
@@ -180,37 +158,25 @@
 
     private bool _showSearch = false;
     private string _searchQuery = string.Empty;
-    private List<TeamMember> _allMembers = new();
-    private bool _membersLoaded = false;
+    private Standings? _results;
+    private bool _searchBusy, _searchFailed;
     private ElementReference _searchInputRef;
-
-    private List<TeamMember> _searchResults =>
-        string.IsNullOrWhiteSpace(_searchQuery)
-            ? new()
-            : _allMembers
-                .Where(m => m.Name != null && m.Name.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(m => m.Name)
-                .ToList();
+    private IEnumerable<Advisor> _searchResults => string.IsNullOrWhiteSpace(_searchQuery) || _results is null
+        ? [] : _results.People.Where(p=>p.Name.Contains(_searchQuery.Trim(),StringComparison.OrdinalIgnoreCase)).OrderBy(p=>p.Name);
+    private string ProfileLink(Advisor p) => _results!.Profile(p,Route);
 
     private async Task ToggleSearch()
     {
-        _showSearch = !_showSearch;
-        if (_showSearch)
-        {
-            _searchQuery = string.Empty;
-            if (!_membersLoaded)
-            {
-                try
-                {
-                    _allMembers = await AppState.GetOrFetchMembersAsync(DataService) ?? new();
-                    _membersLoaded = true;
-                }
-                catch { _allMembers = new(); }
-            }
-            StateHasChanged();
-            await Task.Yield();
-            try { await _searchInputRef.FocusAsync(); } catch { }
-        }
+        if (_showSearch) { CloseSearch(); return; }
+        _searchQuery = "";
+        _showSearch = _searchBusy = true;
+        _searchFailed = false;
+        StateHasChanged();
+        await Task.Yield();
+        try { await _searchInputRef.FocusAsync(); } catch (JSException) { }
+        try { _results = await Arena.Read(); }
+        catch { _results = null; _searchFailed = true; }
+        finally { _searchBusy = false; }
     }
 
     private void CloseSearch()
@@ -222,15 +188,8 @@
     private void HandleSearchKeydown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
     {
         if (e.Key == "Escape") CloseSearch();
-        if (e.Key == "Enter" && _searchResults.Any())
-            NavigateToCharacter(_searchResults.First().Id);
-    }
-
-    private void NavigateToCharacter(int id)
-    {
-        _showSearch = false;
-        _searchQuery = string.Empty;
-        NavigationManager.NavigateTo($"character/{id}");
+        if (e.Key == "Enter" && !_searchBusy && _searchResults.FirstOrDefault() is { } first)
+            NavigationManager.NavigateTo(ProfileLink(first));
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -252,7 +211,6 @@
 
     private async Task OpenArena()
     {
-        if (!Session.IsAdmin) AppState.StartPreload(DataService);
         _showTermsModal = await JSRuntime.InvokeAsync<string?>("sessionStorage.getItem", "termsAccepted") != "true";
         _isMuted = await JSRuntime.InvokeAsync<bool>("eldenAudio.isMuted");
         StateHasChanged();
@@ -297,9 +255,7 @@
     private async void HandleLocationChanged(object? sender, LocationChangedEventArgs e)
     {
         UpdateRouteChrome(e.Location);
-        // Keep one picker alive while switching between the review and its member URL.
-        _routeKey = IsReviewRoute(e.Location) ? "performance-review" : $"route-{Guid.NewGuid()}";
-
+        CloseSearch();
         // SPA client navigation may preserve window scrollY; reset unless navigating to a hash target.
         var relPath = NavigationManager.ToBaseRelativePath(e.Location);
         if (relPath.IndexOf('#', StringComparison.Ordinal) < 0)
@@ -328,84 +284,15 @@
 
     private void UpdateRouteChrome(string uri)
     {
-        var relative = NavigationManager.ToBaseRelativePath(uri);
-        relative = relative.Split('?', '#')[0].Trim('/');
-
-        if (string.IsNullOrWhiteSpace(relative))
+        var page = Route.Split('/')[0];
+        (_currentChamberTitle,_currentRouteDescriptor) = page switch
         {
-            _currentChamberTitle = "Roundtable Hold";
-            _currentRouteDescriptor = "Character Select";
-            _contextNavLabel = "Home";
-            _contextNavTarget = "/";
-            return;
-        }
-
-        var segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        var first = segments[0].ToLowerInvariant();
-
-        switch (first)
-        {
-            case "pods":
-                _currentChamberTitle = "War Council";
-                _currentRouteDescriptor = segments.Length > 1 ? Uri.UnescapeDataString(segments[^1]).Replace('-', ' ') : "Team Index";
-                _contextNavLabel = segments.Length > 1 ? "Back to Teams" : "Back to Home";
-                _contextNavTarget = segments.Length > 1 ? "/pods" : "/";
-                break;
-            case "podtracker" when segments.Length > 1:
-                _currentChamberTitle = "Pod Tracker";
-                _currentRouteDescriptor = "Tracker Command";
-                _contextNavLabel = "Leadership";
-                _contextNavTarget = "/leadership";
-                break;
-            case "leadership":
-            case "podtracker":
-                _currentChamberTitle = "Leadership Dashboard";
-                _currentRouteDescriptor = "Team performance";
-                _contextNavLabel = "Back to Teams";
-                _contextNavTarget = "/pods";
-                break;
-            case "performance-review":
-                _currentChamberTitle = "Performance Review";
-                _currentRouteDescriptor = "Monthly Verdict";
-                _contextNavLabel = "Back to Tracker";
-                _contextNavTarget = "/podtracker/operations";
-                break;
-            case "character":
-                _currentChamberTitle = "Champion Ledger";
-                _currentRouteDescriptor = "Individual Dossier";
-                _contextNavLabel = "Back to Home";
-                _contextNavTarget = "/";
-                break;
-            case "departments":
-                _currentChamberTitle = "Department Chronicle";
-                _currentRouteDescriptor = segments.Length > 1 ? Uri.UnescapeDataString(segments[^1]).Replace('-', ' ') : "Overview";
-                _contextNavLabel = "Back to Home";
-                _contextNavTarget = "/";
-                break;
-            case "weeklytracker":
-                _currentChamberTitle = "Hidden Archives";
-                _currentRouteDescriptor = "Weekly Command";
-                _contextNavLabel = "Back to Home";
-                _contextNavTarget = "/";
-                break;
-            case "archivedtrackers":
-                _currentChamberTitle = "Archive Vault";
-                _currentRouteDescriptor = "Weekly Records";
-                _contextNavLabel = "Back to Tracker";
-                _contextNavTarget = "/weeklytracker";
-                break;
-            default:
-                _currentChamberTitle = "The Lands Between";
-                _currentRouteDescriptor = Uri.UnescapeDataString(relative).Replace('-', ' ');
-                _contextNavLabel = "Back to Home";
-                _contextNavTarget = "/";
-                break;
-        }
-    }
-
-    private void NavigateViaShell()
-    {
-        NavigationManager.NavigateTo(_contextNavTarget.TrimStart('/'));
+            "pods" => ("War Council","Team performance"),
+            "champion" or "character" => ("Champion Ledger","Advisor performance"),
+            "departments" => ("Department Chronicle","Store 1411"),
+            "access" => ("Access","User management"),
+            _ => ("Roundtable Hold","Team Arena")
+        };
     }
 
     public async ValueTask DisposeAsync()
