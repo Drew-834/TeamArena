@@ -1,5 +1,6 @@
 @page "/access"
 @inject ArenaSession Session
+@inject CurrentArena Arena
 @using System.Net.Http.Json
 
 <PageTitle>Team access</PageTitle>
@@ -24,6 +25,9 @@
                     <option value="admin">Admin · edit members and metrics</option>
                 </select>
             </label>
+            <label class="block">Champion on first login
+                @CardPicker()
+            </label>
             <button type="submit" disabled="@busy" class="elden-btn elden-btn-primary w-full">Create setup code</button>
         </form>
         @if (code.Length>0)
@@ -46,6 +50,21 @@
             <article class="elden-panel p-4 space-y-2" @key="u.Name">
                 <h3 class="text-xl break-all">@u.Name</h3>
                 <p class="capitalize" style="color:var(--er-gold-bright)">@u.Role</p>
+                @if (standings is not null)
+                {
+                    var paired=Pair(u);
+                    <p>Champion · @(paired?.Name ?? "No card")</p>
+                    @if (editing==u.Name)
+                    {
+                        @CardPicker(true)
+                        <button class="elden-btn" disabled="@busy" @onclick="()=>PairAccount(u)">Save card</button>
+                        <button class="elden-btn" disabled="@busy" @onclick="EndEdit">Cancel</button>
+                    }
+                    else
+                    {
+                        <button class="elden-btn" disabled="@busy" @onclick="()=>Edit(u)">@(paired==null?"Link card":"Change card")</button>
+                    }
+                }
                 @if (u.Expires is DateTimeOffset until)
                 {
                     <p>Pending · expires @until.ToLocalTime().ToString("g")</p>
@@ -80,6 +99,43 @@
 @code {
     record Account(string? Id,string Name,string Role, DateTimeOffset? LastLogin,DateTimeOffset? Expires);
     record InviteResult(string Code);
+    record Link(string? Account,string? Username,int Card,string Name);
+    record LinkList(Link[] Links);
+    Standings? standings;
+    Link[] links=[];
+    int card, editCard;
+    string? editing;
+    int originalCard;
+    Link? Pair(Account u) => links.FirstOrDefault(l=>u.Id!=null ? l.Account==u.Id : l.Username==u.Name);
+    void Edit(Account u) { editing=u.Name; originalCard=editCard=Pair(u)?.Card??0; }
+    void EndEdit() { editing=null; editCard=0; }
+    RenderFragment CardPicker(bool edit=false) => @<select class="elden-input w-full" aria-label="Champion card" disabled="@(busy || standings==null)"
+        value="@(edit?editCard:card)" @onchange="e=>ChooseCard(edit,e)">
+        <option value="0">No card · leader or unlinked</option>
+        @if(standings!=null)
+        {
+            @foreach(var a in standings.People.OrderBy(a=>a.Name))
+            {
+                var taken=links.Any(l=>l.Card==a.Id) && (!edit || originalCard!=a.Id);
+                <option value="@a.Id" disabled="@taken">@a.Name · @a.Team · @a.Department @(taken?"(linked)":"")</option>
+            }
+        }
+    </select>;
+    void ChooseCard(bool edit,ChangeEventArgs e)
+    {
+        if(int.TryParse(e.Value?.ToString(),out var n)) { if(edit)editCard=n;else card=n; }
+    }
+    async Task Assign(string? id,string username,int pos)
+    {
+        var selected=standings?.People.FirstOrDefault(a=>a.Id==pos);
+        links=(await Session.Rewards<LinkList>("assign",new {
+            account=id, username, card=pos, date=standings?.Date, name=selected?.Name
+        })).Links;
+    }
+    Task PairAccount(Account u)=>Run(async()=>{
+        await Assign(u.Id,u.Name,editCard);
+        EndEdit();
+    });
     List<Account> users=new();
     bool busy;
     string name="",role="advisor",code="",issued="",error="",search="",nextRole="";
@@ -99,6 +155,8 @@
         code="";
         var result=await Session.Manage<InviteResult>(new {action="invite",name,role});
         issued=name.Trim().ToLowerInvariant();
+        if (card>0) await Assign(null,issued,card);
+        card=0;
         code=result.Code;
         name="";role="advisor";
     });
@@ -109,8 +167,12 @@
         try {
             if(change!=null)await change();
             users=await Session.Manage<List<Account>>(new {action="list"});
+            EndEdit();
+            var roster=await Arena.Read();
+            links=(await Session.Rewards<LinkList>("links",new {})).Links;
+            standings=roster;
         }
-        catch {error="Could not complete this request. Check the username and your access, then refresh.";}
+        catch {error="Could not complete this request. Check the username, card assignment and your access, then refresh.";}
         finally {busy=false;}
     }
 }

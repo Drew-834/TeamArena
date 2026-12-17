@@ -1,0 +1,109 @@
+@inject ArenaSession Session
+@inject IJSRuntime JS
+@inject CurrentArena Arena
+
+<button type="button" class="elden-shell-nav-btn rune-open" @onclick="Show">
+    Rewards @if (wallet?.Card > 0) { <span>◆ @wallet.Balance</span> }
+</button>
+@if (notice > 0)
+{
+    <button class="rune-notice" @onclick="Show"><span role="status">◆ Daily reward · +@notice runes</span></button>
+}
+<dialog class="rune-shop" @ref="shop" aria-label="Champion rewards">
+    <div class="rune-heading">
+        <h2>Champion Rewards</h2>
+        <form method="dialog"><button class="elden-btn" aria-label="Close rewards">Close</button></form>
+    </div>
+    @if (error)
+    {
+        <p role="alert">Could not update rewards. <button class="elden-btn" @onclick='() => Request("open")'>Refresh</button></p>
+    }
+    @if (wallet is { } data)
+    {
+        @if (data.Card > 0)
+        {
+            <div class="rune-balance"><span>@data.Name</span><strong>◆ @data.Balance runes</strong></div>
+            <p>Today +@data.Amount · 20 base + @(data.Amount-20) from Weighted Score</p>
+            <p>Resets at midnight Eastern · <a href="@($"champion/{data.Date}/{data.Card}")" @onclick="Close">View my card</a></p>
+        }
+        else
+        {
+            <p>Preview only · @if (Session.IsOwner) { <a href="access" @onclick="Close">Link advisor cards in Users</a> }
+            else { <span>Ask the owner to link your champion in Users.</span> }</p>
+            <p>Earn 20 runes plus your rounded Weighted Score each day you sign in.</p>
+        }
+        @foreach (var group in Items.GroupBy(i=>i.Slot))
+        {
+            <h3>@group.Key</h3>
+            @foreach (var item in group)
+            {
+                var owned = data.Owned?.Contains(item.Id)==true;
+                var equipped = data.Equipped?.Contains(item.Id)==true;
+                var cost = data.Prices[item.Id];
+                <div class="rune-item">
+                    @if (item.Slot=="Frames")
+                    {
+                        <span class="frame-@item.Id rune-frame" aria-hidden="true">✦</span>
+                    }
+                    else
+                    {
+                        <button class="rune-play" title="Preview sound" aria-label="@("Play "+item.Label)" @onclick="()=>Preview(item.Id)">▶</button>
+                    }
+                    <span>@item.Label<small>@(equipped?"Equipped":owned?"Owned":"◆ "+cost)</small></span>
+                    @if (data.Card>0)
+                    {
+                        <button class="elden-btn" disabled="@(busy || (!owned && data.Balance<cost))" @onclick="()=>Select(item.Id,owned,equipped)">
+                            @(equipped?"Remove":owned?"Equip":confirm==item.Id?$"Spend {cost}?":"Unlock")
+                        </button>
+                    }
+                </div>
+            }
+        }
+        @if (muted) { <p role="status">Enable sound in the top bar to play a preview.</p> }
+        @if (confirm!=null) { <button class="elden-btn" @onclick="()=>confirm=null">Cancel</button> }
+    }
+    else if (!error) { <p>Loading rewards…</p> }
+</dialog>
+
+@code {
+    private record Wallet(int Card, string? Name, string? Date, int Balance, int Amount, bool Awarded,
+                          Dictionary<string,int> Prices, string[]? Owned, string[]? Equipped);
+    private static readonly (string Id,string Label,string Slot)[] Items = [
+        ("ember","Ember","Frames"), ("frost","Frost","Frames"), ("aurora","Aurora","Frames"),
+        ("bell","Chime","Entrance sounds"), ("harp","Harp","Entrance sounds"), ("anthem","Fanfare","Entrance sounds")
+    ];
+    private Wallet? wallet;
+    private ElementReference shop;
+    private string? confirm;
+    private bool busy, error, muted;
+    private int notice;
+
+    protected override Task OnInitializedAsync() => Request("open");
+    private async Task Show()
+    {
+        notice=0; confirm=null; muted=false;
+        await JS.InvokeVoidAsync("eldenRewards",shop,true);
+        await Request("open");
+    }
+    private async Task Close() => await JS.InvokeVoidAsync("eldenRewards",shop,false);
+    private async Task Preview(string item) => muted=!await JS.InvokeAsync<bool>("eldenAudio.playCard",item);
+    private async Task Select(string item, bool owned, bool equipped)
+    {
+        if (!owned && confirm!=item) { confirm=item; return; }
+        confirm=null;
+        await Request(equipped?"clear":owned?"equip":"buy",item);
+    }
+    private async Task Request(string action, string? item=null)
+    {
+        if (busy) return;
+        busy=true; error=false;
+        try
+        {
+            wallet=await Session.Rewards<Wallet>(action,new {item});
+            if (wallet.Awarded) notice=wallet.Amount;
+            if (action!="open") Arena.NotifyOutfitChanged();
+        }
+        catch { error=true; }
+        finally { busy=false; }
+    }
+}

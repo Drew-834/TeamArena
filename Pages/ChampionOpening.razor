@@ -24,7 +24,7 @@
                 </g>
                 <circle r="107" stroke-width="2"/>
             </svg>
-            <span class="seal-portrait">
+            <span class="seal-portrait frame-@Member.Frame">
                 @if (Member.Portrait is { } url)
                 {
                     <img src="@url" alt="" />
@@ -48,7 +48,7 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-        try { await JS.InvokeVoidAsync("eldenChampionOpening", _scene); }
+        try { await JS.InvokeVoidAsync("eldenChampionOpening", _scene, Member.Sound); }
         catch (JSException) { /* Keep the profile available if the effect cannot play. */ }
     }
 }

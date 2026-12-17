@@ -11,8 +11,9 @@ const date='2026-12-13'
 const base={name:'Morgan Vale',team:0,direct:true,store:true,rev:12000,h:15,rph:800,w:12,
   bp:2,bpEff:6000,pm:2,pmEff:6000,rating:4.9,n:10,dept:'C',office:38,pc:170}
 const people=[{...base,company:12},{...base,company:178,dept:'H',bp:0,pm:0,ht:200,services:10},
-  {...base,company:451,dept:'G',bp:null,bpEff:null,pm:null,pmEff:null,n:0},
-  {...base,company:null,dept:'G',rev:0}]
+  {...base,company:1501,dept:'G',bp:null,bpEff:null,pm:null,pmEff:null,n:0},
+  {...base,company:null,dept:'G',rev:0},
+  ...[125,126,1500,1501,5000,5001].map(company=>({...base,company}))]
 try {
 for(const phone of [false,true]){
   const page=await browser.newPage({viewport:{width:phone?390:1366,height:phone?844:1024},
@@ -35,6 +36,7 @@ for(const phone of [false,true]){
     if(p.endsWith('/appsettings.json'))return json({SupabaseUrl:host+'/',SupabasePublishableKey:'test'})
     if(p==='/auth/v1/token')return json({access_token:'test',refresh_token:'test',expires_in:3600})
     if(p==='/rest/v1/rpc/arena')return json({role:'advisor'})
+    if(p==='/rest/v1/rpc/champion_rewards')return json({card:0,prices:{ember:20,frost:70,aurora:180,bell:35,harp:90,anthem:160}})
     if(p==='/rest/v1/rpc/arena_standings')return json({date,people,tag:'sample',goals:null})
     if(req.isNavigationRequest())return route.fulfill({contentType:'text/html',
       body:readFileSync(resolve(root,'index.html'),'utf8').replace('<base href="/" />','<base href="/TeamArena/" />')})
@@ -54,7 +56,10 @@ for(const phone of [false,true]){
   try {
     await open(1)
     await page.locator('.Prismatic[open]').waitFor()
-    await dialog.waitFor({state:'hidden',timeout:3100})
+    await dialog.waitFor({state:'hidden',timeout:4200})
+    await page.locator('.skill-radar').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+    await page.locator('.radar-awake').waitFor()
+    assert.match(await page.locator('.radar-skill').evaluate(el=>getComputedStyle(el).animationName),/radar-prism/)
     await fits()
     await page.locator('.advisor-ledger').scrollIntoViewIfNeeded()
     assert(await page.locator('.advisor-ledger').evaluate(el=>el.getBoundingClientRect().top < innerHeight))
@@ -110,8 +115,15 @@ for(const phone of [false,true]){
     await page.emulateMedia({reducedMotion:'reduce'})
     await open(4)
     assert.equal(await dialog.isVisible(),false)
+    assert.equal(await page.locator('.radar-awake').count(),0)
     assert.equal(await page.locator('.quest-focus').count(),0)
     assert.equal(await page.locator('.quest-row').count(),4)
+    if(!phone){
+      for(const [index,tier] of ['Prismatic','Gold','Gold','Silver','Silver','Standard'].entries()){
+        await open(5+index)
+        assert.equal(await page.locator('.champion-opening.'+tier).count(),1)
+      }
+    }
     await page.setViewportSize({width:320,height:680})
     await page.waitForFunction(()=>innerWidth===320 && document.querySelector('.daily-quest').clientWidth>230)
     await fits()

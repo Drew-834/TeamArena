@@ -65,7 +65,7 @@
             if (_disposed || !Session.IsAdmin) return;
             if (report.ValueKind != System.Text.Json.JsonValueKind.Object)
                 throw new InvalidOperationException("Missing leadership report.");
-            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/leadership.js?v=3");
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/leadership.js?v=4");
             if (_disposed) { await _module.DisposeAsync(); return; }
             _bridge ??= DotNetObjectReference.Create(this);
             await _module.InvokeVoidAsync("mount", _host, report, _bridge, Session.IsOwner);

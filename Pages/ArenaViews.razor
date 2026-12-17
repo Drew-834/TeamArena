@@ -79,7 +79,7 @@ else
         var team=_data.Group(p.TeamKey);
         <ChampionOpening @key="p.Id" Member="p" />
         <article class="elden-card elden-card-ornate arena-dossier @p.Tier">
-            <div class="advisor-crest">
+            <div class="advisor-crest frame-@p.Frame">
                 @Portrait(p)
                 <div class="crest-details">
                     <div class="arena-kicker">@(p.Tier ?? "Champion") @(p.Rank.HasValue ? " · #"+p.Rank : "")</div>
@@ -156,7 +156,7 @@ else
                 {
                     var tier=CompanyRankTiers.GetChampionCardTierClass(member.Rank);
                     var bar=CompanyRankTiers.GetRankBarPercent(member.Rank).ToString("F1",CultureInfo.InvariantCulture)+"%";
-                    <a class="elden-character-card @tier" @key="member.Id" href="@_data.Profile(member,g.Key)">
+                    <a class="elden-character-card @tier frame-@member.Frame" @key="member.Id" href="@_data.Profile(member,g.Key)">
                         @Portrait(member)
                         <div class="card-content">
                             <div>
@@ -223,10 +223,17 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        Arena.OutfitChanged += RefreshOutfit;
         _grid=Path.StartsWith("departments/") || Path=="pods/unassigned";
         await Refresh();
         if (!_disposed) _ = Watch(_stop.Token);
     }
+
+    private void RefreshOutfit() => _ = InvokeAsync(async () =>
+    {
+        await Refresh();
+        if (!_disposed) StateHasChanged();
+    });
 
     private async Task Refresh()
     {
@@ -261,5 +268,5 @@ else
         }
     </div>;
 
-    public void Dispose() { _disposed=true; _stop.Cancel(); _stop.Dispose(); }
+    public void Dispose() { _disposed=true; Arena.OutfitChanged -= RefreshOutfit; _stop.Cancel(); _stop.Dispose(); }
 }

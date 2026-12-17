@@ -11,6 +11,9 @@ public sealed class CurrentArena(ArenaSession session, IJSRuntime js) : IAsyncDi
     private Standings? _current;
     private int _generation;
 
+    public event Action? OutfitChanged;
+    public void NotifyOutfitChanged() => OutfitChanged?.Invoke();
+
     public void Clear()
     {
         _generation++;
@@ -26,7 +29,7 @@ public sealed class CurrentArena(ArenaSession session, IJSRuntime js) : IAsyncDi
             if (!session.Approved || generation != _generation) throw new InvalidOperationException();
             var packet = await session.Standings(_current?.Tag);
             if (_current is not null && packet.GetProperty("tag").GetString() == _current.Tag) return _current;
-            _scoring ??= await js.InvokeAsync<IJSObjectReference>("import","./js/arena-scoring.js?v=2");
+            _scoring ??= await js.InvokeAsync<IJSObjectReference>("import","./js/arena-scoring.js?v=4");
             var data = await _scoring.InvokeAsync<Standings>("standings", packet);
             if (!session.Approved || generation != _generation) throw new InvalidOperationException();
             _current = data;
@@ -59,7 +62,7 @@ public sealed record ArenaGroup(string Key, string Name, int[] Ids, Dictionary<i
 }
 
 public sealed record Advisor(int Id, string Name, int? Rank, string Team, string Department, bool Program,
-                              string? Tier, string Score, string? Best, ArenaMetric[] Stats)
+                              string? Tier, string Score, string? Best, ArenaMetric[] Stats, string? Frame, string? Sound)
 {
     public double Order => double.TryParse(Score, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : -1;
     public string TeamKey => "pods/"+Team.ToLowerInvariant();
