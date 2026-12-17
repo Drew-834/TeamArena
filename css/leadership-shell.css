@@ -1,0 +1,8 @@
+.leadership-shell { max-width: 1390px; margin: auto; padding: 12px clamp(5px, 2.7vw, 36px) 32px; color: var(--er-text); }
+.leadership-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 5px 14px; }
+.leadership-tools h1 { font-size: 18px; margin-right: auto; color: var(--er-gold-bright); }
+.leadership-tools .elden-btn { font-size: 12px; padding: 8px 12px; }
+@media (max-width: 640px) {
+    .leadership-tools h1 { width: 100%; }
+    .leadership-tools { justify-content: space-between; }
+}
