@@ -28,6 +28,9 @@ jobs:
           test -s css/utilities.css
           test -d images/avatars
           grep -q 'SupabaseUrl' appsettings.json
+          # Let the browser preload styles and scripts from the correct subdirectory.
+          sed -i 's|<base href="/" />|<base href="/TeamArena/" />|' index.html
+          grep -Fq '<base href="/TeamArena/" />' index.html
           touch .nojekyll
           cp index.html 404.html
       - name: Publish the site
