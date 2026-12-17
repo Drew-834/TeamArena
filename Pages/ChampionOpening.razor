@@ -1,0 +1,54 @@
+@inject IJSRuntime JS
+
+<dialog @ref="_scene" class="champion-opening @(Member.Tier ?? "Standard")" aria-label="Champion reveal">
+    <button type="button" aria-label="Skip champion reveal">
+        <span class="summon-seal" aria-hidden="true">
+            <span class="seal-rays"></span>
+            <svg viewBox="-200 -200 400 400" fill="none" stroke="currentColor">
+                <g class="seal-orbit">
+                    <circle r="174" stroke-dasharray="1 5" stroke-width="5" />
+                    <circle r="168" />
+                    <circle r="155" stroke-dasharray="70 11.16" />
+                    @for (int i=0; i<12; i++)
+                    {
+                        <path transform="rotate(@(30*i))" d="M-6 -161 L0 -181 L6 -161 L0 -149Z"/>
+                    }
+                </g>
+                <g class="seal-star">
+                    <circle r="134" />
+                    <circle r="130" />
+                    @for (int i=0; i<8; i++)
+                    {
+                        <path transform="rotate(@(45*i))" d="M-40 -96 Q-10 -114 0 -162 Q10 -114 40 -96 L0 -140Z"/>
+                    }
+                </g>
+                <circle r="107" stroke-width="2"/>
+            </svg>
+            <span class="seal-portrait">
+                @if (Member.Portrait is { } url)
+                {
+                    <img src="@url" alt="" />
+                }
+                else { @Member.Initials }
+            </span>
+            <span class="seal-flare"></span>
+        </span>
+        <span class="summon-name">
+            <span>@(Member.Tier ?? "Champion") @(Member.Rank is int rank ? " · #"+rank : "")</span>
+            <strong>@Member.Name</strong>
+        </span>
+        <small>Skip</small>
+    </button>
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public Advisor Member { get; set; } = default!;
+    private ElementReference _scene;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try { await JS.InvokeVoidAsync("eldenChampionOpening", _scene); }
+        catch (JSException) { /* Keep the profile available if the effect cannot play. */ }
+    }
+}

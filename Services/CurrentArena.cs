@@ -26,7 +26,7 @@ public sealed class CurrentArena(ArenaSession session, IJSRuntime js) : IAsyncDi
             if (!session.Approved || generation != _generation) throw new InvalidOperationException();
             var packet = await session.Standings(_current?.Tag);
             if (_current is not null && packet.GetProperty("tag").GetString() == _current.Tag) return _current;
-            _scoring ??= await js.InvokeAsync<IJSObjectReference>("import","./js/arena-scoring.js");
+            _scoring ??= await js.InvokeAsync<IJSObjectReference>("import","./js/arena-scoring.js?v=2");
             var data = await _scoring.InvokeAsync<Standings>("standings", packet);
             if (!session.Approved || generation != _generation) throw new InvalidOperationException();
             _current = data;
@@ -67,7 +67,8 @@ public sealed record Advisor(int Id, string Name, int? Rank, string Team, string
     public string? Portrait => AvatarResolver.Resolve(Name) is { } url && !url.EndsWith("adam1.png") ? url : null;
 }
 
-public sealed record ArenaMetric(string Id,string Label,string Short,string Display,string Goal,string Tone,double Fill,double Mark)
+public sealed record ArenaMetric(string Id,string Label,string Short,string Display,string Goal,string Tone,double Fill,double Mark,
+                                 double? GoalValue,double? Attainment)
 {
     public string Bar => FormattableString.Invariant($"--value:{Fill:F3}%;--target:{Mark:F3}%");
 }

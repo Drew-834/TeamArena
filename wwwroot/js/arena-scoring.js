@@ -185,7 +185,8 @@ export function standings(packet){
   function stat(m,x){
     const display=fmt(m,x).replaceAll('&gt;','>').replaceAll('&lt;','<');
     const {fill,mark}=m.weight&&x!=null?gauge(m,x):{fill:0,mark:0};
-    return {id:m.id,label:m.name,short:m.short,display,goal:target(m),tone:shade(m,x),fill,mark};
+    return {id:m.id,label:m.name,short:m.short,display,goal:target(m),tone:shade(m,x),fill,mark,
+      goalValue:m.goal,attainment:pace(m,x)};
   }
   const groups=[];
   function add(key,name,rows){

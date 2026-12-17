@@ -77,7 +77,8 @@ else
     else if (IsProfile && Person is { } p)
     {
         var team=_data.Group(p.TeamKey);
-        <article class="elden-card elden-card-ornate champion-ledger-wrap arena-dossier @p.Tier">
+        <ChampionOpening @key="p.Id" Member="p" />
+        <article class="elden-card elden-card-ornate arena-dossier @p.Tier">
             <div class="advisor-crest">
                 @Portrait(p)
                 <div class="crest-details">
@@ -90,6 +91,8 @@ else
                     @if (p.Order>=0) { <small> / 125</small> }
                 </div>
             </div>
+            <DailyQuest @key="_data.Tag" Stats="p.Stats" />
+            <SkillRadar Stats="p.Stats" />
             <div class="advisor-ledger">
                 <h2>Performance</h2>
                 <div class="ledger-line ledger-head"><span>KPI</span><span>Result</span><span>Goal</span><span>Team</span></div>

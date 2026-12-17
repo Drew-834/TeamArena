@@ -1,0 +1,102 @@
+@using System.Globalization
+@inject IJSRuntime JS
+@implements IDisposable
+
+<section class="daily-quest" aria-label="Daily Quest">
+    <button type="button" class="quest-copy" @onclick="Copy" title="Copy Daily Quest">
+        <span class="quest-top">
+            <span>Daily Quest <small>8-hour shift</small></span>
+            <span class="quest-action" role="status" aria-live="polite">
+                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+                    <rect x="7" y="6" width="10" height="12" rx="1"/><path d="M4 14H2V2h10v2"/>
+                </svg>
+                @(_copied ? "Copied" : "Copy quest")
+            </span>
+        </span>
+        @foreach (var line in _lines)
+        {
+            <span class="quest-row @(line.Current is null ? "" : "quest-focus")">
+                <span>@line.Label</span>
+                <strong>@line.Target</strong>
+                @if (line.Current is not null)
+                {
+                    <small>Now @line.Current</small>
+                }
+            </span>
+        }
+    </button>
+    @if (_manual)
+    {
+        <label role="status">Select the quest below and copy it.
+            <textarea @ref="_text" readonly rows="@_lines.Count" value="@_copyText"></textarea>
+        </label>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ArenaMetric[] Stats { get; set; } = [];
+    private sealed record Line(string Label, string Target, string? Current)
+    {
+        public override string ToString() => Current is null ? $"{Label}: {Target}"
+            : $"! {Label}: {Target}  Off-track — {Current}";
+    }
+    private readonly List<Line> _lines = [];
+    private string _copyText = "";
+    private bool _copied, _manual, _select;
+    private ElementReference _text;
+    private readonly CancellationTokenSource _stop = new();
+    private int _attempt;
+
+    protected override void OnParametersSet()
+    {
+        _lines.Clear();
+        var byId = Stats.ToDictionary(m => m.Id);
+        var en = CultureInfo.GetCultureInfo("en-US");
+        // Original quest uses a 20% stretch on an eight-hour shift. Each KPI
+        // has its own catch-up factor. Missing results leave the base target intact.
+        double shiftRate = byId["r"].GoalValue!.Value * 1.2;
+        foreach (var id in new[] { "r", "b", "p", "w", "c", "o", "t", "v" })
+        {
+            if (!byId.TryGetValue(id, out var metric) || metric.GoalValue is not > 0) continue;
+            var goal = metric.GoalValue.Value;
+            var deficit = Math.Clamp(1 - (metric.Attainment ?? 1), 0, 1);
+            var units = Math.Max(1, Math.Round(shiftRate * 8 / goal * (1 + deficit)));
+            var (label, target) = id switch
+            {
+                "r" => ("RPH Goal", (shiftRate * (1 + deficit)).ToString("C0", en)),
+                "b" => ("BP Goal", units.ToString("N0", en) + (units == 1 ? " app" : " apps")),
+                "p" => ("PM Goal", units.ToString("N0", en) + (units == 1 ? " PM" : " PMs")),
+                "w" => ("Warranty Attach", Math.Min(100, Math.Min(goal + 15, goal * (1 + Math.Min(.25, deficit)))).ToString("F1", en) + "%"),
+                _ => (metric.Short.Replace("basket", "Basket") + " Goal", metric.Goal.TrimStart('≥'))
+            };
+            _lines.Add(new(label, target, metric.Tone is "behind" or "close" ? metric.Display : null));
+        }
+        _copyText = string.Join("\n", _lines);
+    }
+
+    private async Task Copy()
+    {
+        var attempt = ++_attempt;
+        var token = _stop.Token;
+        bool ok;
+        try { ok = await JS.InvokeAsync<bool>("eldenWriteClipboard", _copyText); }
+        catch (JSException) { ok = false; }
+        if (token.IsCancellationRequested || attempt != _attempt) return;
+        _select = _manual = !ok;
+        _copied = ok;
+        if (!ok) return;
+        StateHasChanged();
+        try { await Task.Delay(1800, token); }
+        catch (OperationCanceledException) { return; }
+        if (attempt == _attempt) _copied = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_select) return;
+        _select = false;
+        await JS.InvokeVoidAsync("eldenSelectQuest", _text);
+    }
+
+    public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+}

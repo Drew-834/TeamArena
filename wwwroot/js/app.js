@@ -318,3 +318,22 @@ window.eldenWriteClipboard = async function (text) {
     }
     return false;
 };
+
+// A native dialog keeps the reveal above the sticky header and restores focus on skip.
+window.eldenChampionOpening = function (dialog) {
+    if (!dialog?.isConnected || !dialog.showModal || document.hidden ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const close = () => { if (dialog.open) dialog.close(); };
+    const timer = setTimeout(close, 2600);
+    dialog.addEventListener('close', () => clearTimeout(timer), {once:true});
+    dialog.addEventListener('click', close, {once:true});
+    dialog.addEventListener('animationend', event => {
+        if (event.target === dialog && event.animationName === 'champion-entrance') close();
+    });
+    dialog.showModal();
+};
+
+window.eldenSelectQuest = field => {
+    field.focus();
+    field.select();
+};
