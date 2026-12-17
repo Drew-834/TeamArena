@@ -24,13 +24,20 @@
     {
         <header class="elden-shell-header @(_showSearch ? "shell-is-searching" : "")">
             <div class="elden-shell-header-inner">
-                <button class="elden-shell-nav-btn" @onclick="NavigateViaShell" title="@_contextNavLabel">
-                    @_contextNavLabel
-                </button>
+                @if (ShowDashboard)
+                {
+                    <button class="elden-shell-nav-btn" @onclick="SearchRoster">Find advisor</button>
+                }
+                else
+                {
+                    <button class="elden-shell-nav-btn" @onclick="NavigateViaShell" title="@_contextNavLabel">
+                        @_contextNavLabel
+                    </button>
+                }
                 <div class="elden-shell-titleblock">
                     <div class="elden-shell-kicker">Guided By Grace</div>
-                    <div class="elden-shell-title">@_currentChamberTitle</div>
-                    <div class="elden-shell-subtitle">@_currentRouteDescriptor</div>
+                    <div class="elden-shell-title">@(ShowDashboard ? "Team Arena" : _currentChamberTitle)</div>
+                    <div class="elden-shell-subtitle">@(ShowDashboard ? "Leadership" : _currentRouteDescriptor)</div>
                 </div>
                 <div class="elden-shell-actions">
                     @if (Session.IsOwner)
@@ -38,9 +45,12 @@
                         <a class="elden-shell-nav-btn" href="access">Users</a>
                     }
                     <button class="elden-shell-nav-btn" @onclick="SignOut">Sign out</button>
+                    @if (!Session.IsAdmin)
+                    {
                     <button class="elden-shell-icon-btn" @onclick="ToggleSearch" title="Search Champions">
                         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                     </button>
+                    }
                     <button class="elden-shell-icon-btn" @onclick="ToggleMute" title="@(_isMuted ? "Unmute" : "Mute")">
                         @(_isMuted ? "🔇" : "🔊")
                     </button>
@@ -51,7 +61,11 @@
 
     <main class="relative z-10 @(_showTermsModal || !_isAuthenticated ? "filter blur-sm pointer-events-none" : "") transition-all duration-300">
         <div class="elden-route-stage @(_isAuthenticated ? "is-authenticated" : "") @(_isRouteTransitionActive ? "is-transitioning" : "")" @key="StageKey">
-            @if (_isAuthenticated) { @Body }
+            @if (ShowDashboard)
+            {
+                <Leadership @ref="_dashboard" />
+            }
+            else if (_isAuthenticated) { @Body }
         </div>
     </main>
 
@@ -105,6 +119,21 @@
 </div>
 
 @code {
+    private Leadership? _dashboard;
+    private Task SearchRoster() => _dashboard?.ShowRoster() ?? Task.CompletedTask;
+    // Do not mount historical team lists or the old champion carousel on leadership routes.
+    private bool ShowDashboard
+    {
+        get
+        {
+            if (!Session.IsAdmin) return false;
+            var route = NavigationManager.ToBaseRelativePath(NavigationManager.Uri)
+                .Split('?', '#')[0].Trim('/').ToLowerInvariant();
+            return route is "" or "leadership" or "podtracker" or "pods"
+                || route.StartsWith("pods/") || route.StartsWith("departments/") || route.StartsWith("character/");
+        }
+    }
+
     private bool _ready;
     private bool _isAuthenticated => Session.Approved;
     private void Revoke()
@@ -117,6 +146,7 @@
     }
     private async Task SignOut()
     {
+        if (ShowDashboard && _dashboard is not null && !await _dashboard.CanLeave()) return;
         try { await Session.Logout(); }
         finally { NavigationManager.NavigateTo(NavigationManager.BaseUri, forceLoad:true); }
     }
@@ -134,9 +164,7 @@
 
     // The router renders before LocationChanged updates _routeKey. Keep a single
     // leadership instance across those two renders and fetch the report once.
-    private string StageKey => NavigationManager.ToBaseRelativePath(NavigationManager.Uri)
-        .Split('?', '#')[0].Trim('/').ToLowerInvariant() is "leadership" or "podtracker"
-            ? "leadership" : _routeKey;
+    private string StageKey => ShowDashboard ? "leadership" : _routeKey;
 
     private bool IsReviewRoute(string location) =>
         NavigationManager.ToBaseRelativePath(location).Split('?', '#')[0].Trim('/').Split('/')[0]
@@ -224,7 +252,7 @@
 
     private async Task OpenArena()
     {
-        AppState.StartPreload(DataService);
+        if (!Session.IsAdmin) AppState.StartPreload(DataService);
         _showTermsModal = await JSRuntime.InvokeAsync<string?>("sessionStorage.getItem", "termsAccepted") != "true";
         _isMuted = await JSRuntime.InvokeAsync<bool>("eldenAudio.isMuted");
         StateHasChanged();
