@@ -8,12 +8,18 @@
     <meta name="description" content="Team Arena - Performance scoreboard forged in the fires of competition." />
     <script>
         if (location.hostname === 'drew-834.github.io') document.querySelector('base').href = location.pathname.startsWith('/TeamArena/preview/') ? '/TeamArena/preview/' : '/TeamArena/';
+        // A store invitation travels in a fragment, never in an HTTP URL.
+        window.takeArenaInvite = () => {
+            const key = new URLSearchParams(location.hash.slice(1)).get("join");
+            if (key) history.replaceState(history.state, "", location.pathname + location.search);
+            return key;
+        };
         if (location.hash.includes('access_token=') || location.hash.includes('error_description=')) history.replaceState(null, '', location.pathname);
     </script>
     <link href="css/utilities.css" rel="stylesheet" />
     <link href="css/elden-ring.css" rel="stylesheet" />
     <link href="css/app.css" rel="stylesheet" />
-    <link href="css/current-arena.css?v=4" rel="stylesheet" />
+    <link href="css/current-arena.css?v=5" rel="stylesheet" />
     <link href="favicon.png" rel="icon" type="image/png" />
     <script type="text/javascript">
         // GitHub Pages SPA redirect only — Azure SWA uses staticwebapp.config.json instead.
